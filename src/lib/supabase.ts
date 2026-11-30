@@ -18,6 +18,18 @@ export function supabasePublic(): SupabaseClient {
 }
 
 /**
+ * Session d'un membre (`Authorization: Bearer <jeton>` du site) : la RLS et les fonctions `rpc`
+ * voient ce membre (`auth.uid()`). Un client par appel, jamais gardé en mémoire.
+ */
+export function supabaseMembre(jeton: string): SupabaseClient {
+  const config = lireConfig();
+  return createClient(config.SUPABASE_URL, config.SUPABASE_PUBLISHABLE_KEY, {
+    ...optionsServeur,
+    global: { headers: { Authorization: `Bearer ${jeton}` } },
+  });
+}
+
+/**
  * Clé secrète (contourne la RLS) : uniquement dans les routes d'administration,
  * après vérification du rôle par `exigerAdmin`.
  */

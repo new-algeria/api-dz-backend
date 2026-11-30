@@ -3,7 +3,7 @@ import { lireConfig } from "../config.js";
 import { FORMATS_SORTIE, type FormatSortie } from "./conversion.js";
 import { erreurSupabase, RedirectionDonnee } from "./erreurs.js";
 import { filtresRecherche } from "./recherche.js";
-import { supabaseAdmin, supabasePublic } from "./supabase.js";
+import { supabaseAdmin, supabaseMembre, supabasePublic } from "./supabase.js";
 
 export const URL_SITE = "https://data-dz.com";
 
@@ -145,13 +145,35 @@ export async function compterEvenementDonnee(slug: string, evenement: "vue" | "t
  * absent, expiré ou invalide). Ne lève jamais : un téléchargement ne doit pas échouer pour une statistique.
  */
 export async function membreFacultatif(autorisation: string | undefined): Promise<string | null> {
-  const jeton = autorisation?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  const jeton = jetonDe(autorisation);
   if (!jeton) return null;
   try {
     const { data, error } = await supabasePublic().auth.getUser(jeton);
     return error ? null : (data.user?.id ?? null);
   } catch {
     return null;
+  }
+}
+
+const jetonDe = (autorisation: string | undefined) => autorisation?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || null;
+
+/**
+ * Le membre de la session est-il bloqué par un admin (`membres_bloques`, migration data-dz 20261202000041) ?
+ * `false` sans session, si la fonction manque (migration non appliquée) ou en cas d'erreur : un incident
+ * de la base ne doit pas bloquer tous les téléchargements.
+ */
+export async function membreBloque(autorisation: string | undefined): Promise<boolean> {
+  const jeton = jetonDe(autorisation);
+  if (!jeton) return false;
+  try {
+    const { data, error } = await supabaseMembre(jeton).rpc("est_bloque");
+    if (error) {
+      if (error.code !== "PGRST202" && error.code !== "42883") console.error("est_bloque", error.code, error.message);
+      return false;
+    }
+    return data === true;
+  } catch {
+    return false;
   }
 }
 
