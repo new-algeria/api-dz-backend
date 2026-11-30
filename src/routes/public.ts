@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { mettreEnCache, sansCache } from "../lib/cache-http.js";
-import { URL_SITE, compterEvenementDonnee, membreFacultatif } from "../lib/catalogue.js";
+import { URL_SITE, compterEvenementDonnee, membreBloque, membreFacultatif } from "../lib/catalogue.js";
 import {
   chargerFicheInterne,
   chargerStatistiques,
@@ -257,7 +257,8 @@ routesPubliques.openapi(
     description:
       "Utilisée par le bouton « Télécharger » du site : renvoie le lien signé (10 minutes) en JSON au lieu de rediriger, " +
       "et enregistre un seul téléchargement daté, avec le compte du membre si `Authorization: Bearer <jeton de session>` est fourni. " +
-      "Une conversion impossible répond 422 en `application/problem+json`. Pour un script, préférez `/download`.",
+      "Une conversion impossible répond 422 en `application/problem+json`. Un compte bloqué par un administrateur répond 403 `member_blocked`. " +
+      "Pour un script, préférez `/download`.",
     request: {
       params: ParamsSlug,
       query: z.object({
@@ -276,7 +277,13 @@ routesPubliques.openapi(
   async (c) => {
     const { slug } = c.req.valid("param");
     const { format, file } = c.req.valid("query");
-    const [url, utilisateurId] = await Promise.all([lienTelechargement(slug, format, file), membreFacultatif(c.req.header("authorization"))]);
+    const autorisation = c.req.header("authorization");
+    const [utilisateurId, bloque] = await Promise.all([membreFacultatif(autorisation), membreBloque(autorisation)]);
+    if (bloque) {
+      sansCache(c);
+      throw new ErreurApi(403, "member_blocked", "Ce compte ne peut plus télécharger de données depuis le site.");
+    }
+    const url = await lienTelechargement(slug, format, file);
     try {
       await compterEvenementDonnee(slug, "telechargement", { utilisateurId, fichier: file ?? null, format, origine: "site" });
     } catch (erreur) {
