@@ -162,6 +162,41 @@ const jetonDe = (autorisation: string | undefined) => autorisation?.match(/^Bear
  * `false` sans session, si la fonction manque (migration non appliquée) ou en cas d'erreur : un incident
  * de la base ne doit pas bloquer tous les téléchargements.
  */
+/** Téléchargements autorisés par jour (heure d'Alger) et par compte depuis le site ; au-delà, 429 `daily_download_limit`. */
+export const LIMITE_TELECHARGEMENTS_JOUR = 50;
+
+export interface TelechargementsDuJour {
+  nombre: number;
+  /** Admin ou permission donnees.gerer : pas de limite. */
+  illimite: boolean;
+  /** Début du jour suivant (heure d'Alger), quand le compteur repart de zéro. */
+  fin: string | null;
+}
+
+/**
+ * Téléchargements du jour du membre de la session (`rpc("telechargements_du_jour")`, migration data-dz 20261203000042).
+ * `null` sans session, si la fonction manque ou en cas d'erreur : un incident de la base ne bloque pas les téléchargements.
+ */
+export async function telechargementsDuJour(autorisation: string | undefined): Promise<TelechargementsDuJour | null> {
+  const jeton = jetonDe(autorisation);
+  if (!jeton) return null;
+  try {
+    const { data, error } = await supabaseMembre(jeton).rpc("telechargements_du_jour");
+    if (error) {
+      if (error.code !== "PGRST202" && error.code !== "42883") console.error("telechargements_du_jour", error.code, error.message);
+      return null;
+    }
+    const resultat = data as Partial<TelechargementsDuJour> | null;
+    return { nombre: Number(resultat?.nombre ?? 0), illimite: resultat?.illimite === true, fin: resultat?.fin ?? null };
+  } catch {
+    return null;
+  }
+}
+
+/** Limite atteinte : ce téléchargement serait au-delà des LIMITE_TELECHARGEMENTS_JOUR du jour. */
+export const limiteDuJourAtteinte = (jour: TelechargementsDuJour | null) =>
+  Boolean(jour && !jour.illimite && jour.nombre >= LIMITE_TELECHARGEMENTS_JOUR);
+
 export async function membreBloque(autorisation: string | undefined): Promise<boolean> {
   const jeton = jetonDe(autorisation);
   if (!jeton) return false;

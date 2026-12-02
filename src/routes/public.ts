@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { mettreEnCache, sansCache } from "../lib/cache-http.js";
-import { URL_SITE, compterEvenementDonnee, membreBloque, membreFacultatif } from "../lib/catalogue.js";
+import { LIMITE_TELECHARGEMENTS_JOUR, URL_SITE, compterEvenementDonnee, limiteDuJourAtteinte, membreBloque, membreFacultatif, telechargementsDuJour } from "../lib/catalogue.js";
 import {
   chargerFicheInterne,
   chargerStatistiques,
@@ -258,6 +258,7 @@ routesPubliques.openapi(
       "Utilisée par le bouton « Télécharger » du site : renvoie le lien signé (10 minutes) en JSON au lieu de rediriger, " +
       "et enregistre un seul téléchargement daté, avec le compte du membre si `Authorization: Bearer <jeton de session>` est fourni. " +
       "Une conversion impossible répond 422 en `application/problem+json`. Un compte bloqué par un administrateur répond 403 `member_blocked`. " +
+      `Au-delà de ${LIMITE_TELECHARGEMENTS_JOUR} téléchargements par jour (heure d'Alger) et par compte, 429 \`daily_download_limit\` (admins exemptés). ` +
       "Pour un script, préférez `/download`.",
     request: {
       params: ParamsSlug,
@@ -278,10 +279,23 @@ routesPubliques.openapi(
     const { slug } = c.req.valid("param");
     const { format, file } = c.req.valid("query");
     const autorisation = c.req.header("authorization");
-    const [utilisateurId, bloque] = await Promise.all([membreFacultatif(autorisation), membreBloque(autorisation)]);
+    const [utilisateurId, bloque, jour] = await Promise.all([
+      membreFacultatif(autorisation),
+      membreBloque(autorisation),
+      telechargementsDuJour(autorisation),
+    ]);
     if (bloque) {
       sansCache(c);
       throw new ErreurApi(403, "member_blocked", "Ce compte ne peut plus télécharger de données depuis le site.");
+    }
+    if (limiteDuJourAtteinte(jour)) {
+      sansCache(c);
+      throw new ErreurApi(
+        429,
+        "daily_download_limit",
+        `Limite de ${LIMITE_TELECHARGEMENTS_JOUR} téléchargements par jour atteinte : reviens demain, ou utilise l'API publique pour de gros volumes.`,
+        { limite: LIMITE_TELECHARGEMENTS_JOUR, fin: jour?.fin ?? null }
+      );
     }
     const url = await lienTelechargement(slug, format, file);
     try {
