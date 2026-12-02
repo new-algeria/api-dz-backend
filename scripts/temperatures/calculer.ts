@@ -5,8 +5,9 @@
  *
  * Source : NASA POWER (Prediction Of Worldwide Energy Resources), API « daily point », réanalyse MERRA-2 et
  * GEOS-IT pour les jours récents. Données ouvertes de la NASA, sans clé ; remerciement demandé.
- * Points de mesure : bureau de poste principal de la commune chef-lieu (fichiers `wilayas` et `postoffices` de la
- * donnée data-dz `divisions-administratives`), sinon médiane des bureaux de cette commune.
+ * Points de mesure : chef-lieu de chaque wilaya, tel que le donne le fichier ouvert `wilayas` (GeoJSON, un point
+ * par wilaya) de la donnée data-dz `divisions-administratives`. Aucune donnée non ouverte (bureaux de poste…) n'est
+ * utilisée, et le fichier publié `points-de-mesure` ne reprend pas les coordonnées (voir `pointsPublies()`).
  *
  *   npx tsx scripts/temperatures/calculer.ts [--cache DOSSIER] [--sortie DOSSIER] [--sans-cache]
  */
@@ -29,64 +30,56 @@ export const VALEUR_ABSENTE = -999;
 // Points de mesure
 // ---------------------------------------------------------------------------------------------------------------
 
-export interface WilayaSource {
-  code: number;
-  name_fr: string;
-  name_ar: string;
-  capital_commune_code: number;
-}
-export interface BureauPoste {
-  name: string;
-  commune_code: string;
-  commune: string;
-  lat: number | null;
-  lng: number | null;
-  postal_code?: string | null;
+/** Fichier `wilayas` de « Divisions administratives » en GeoJSON : un point par wilaya, au chef-lieu. */
+export interface WilayasGeoJson {
+  features: {
+    geometry: { type: string; coordinates: [number, number] } | null;
+    properties: { code: number | string; name_fr: string; name_ar: string };
+  }[];
 }
 export interface Point {
   code_wilaya: string;
   wilaya: string;
   wilaya_ar: string;
   chef_lieu: string;
-  code_commune: string;
   lat: number;
   lng: number;
-  methode: "bureau_principal" | "mediane_bureaux";
 }
 
-const mediane = (valeurs: number[]) => {
-  const tri = [...valeurs].sort((a, b) => a - b);
-  const milieu = Math.floor(tri.length / 2);
-  return tri.length % 2 ? tri[milieu] : (tri[milieu - 1] + tri[milieu]) / 2;
-};
-const titre = (texte: string) => texte.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (lettre) => lettre.toUpperCase());
-
-/**
- * Un point par wilaya, au chef-lieu : le bureau de poste principal de la commune chef-lieu (nom en « RP » ou code
- * postal en « 000 »), sinon la médiane des bureaux géolocalisés de cette commune.
- */
-export function choisirPoints(wilayas: WilayaSource[], bureaux: BureauPoste[]): Point[] {
-  return wilayas
-    .map((wilaya) => {
-      const codeCommune = String(wilaya.capital_commune_code).padStart(4, "0");
-      const commune = bureaux.filter((bureau) => bureau.commune_code === codeCommune && Number.isFinite(bureau.lat) && Number.isFinite(bureau.lng));
-      if (!commune.length) throw new Error(`Aucun bureau de poste géolocalisé pour le chef-lieu de la wilaya ${wilaya.code} (${codeCommune}).`);
-      const principal = commune.find((bureau) => /\sRP$/.test(bureau.name.trim()) || /000$/.test(bureau.postal_code ?? ""));
-      const lat = principal ? principal.lat! : mediane(commune.map((bureau) => bureau.lat!));
-      const lng = principal ? principal.lng! : mediane(commune.map((bureau) => bureau.lng!));
+/** Un point par wilaya, au chef-lieu (fichier ouvert `wilayas`) ; erreur si une wilaya n'a pas de point. */
+export function choisirPoints(wilayas: WilayasGeoJson): Point[] {
+  return wilayas.features
+    .map((feature) => {
+      const { code, name_fr, name_ar } = feature.properties;
+      const coordonnees = feature.geometry?.type === "Point" ? feature.geometry.coordinates : null;
+      if (!coordonnees || !Number.isFinite(coordonnees[0]) || !Number.isFinite(coordonnees[1])) {
+        throw new Error(`Aucun point de chef-lieu pour la wilaya ${code}.`);
+      }
       return {
-        code_wilaya: String(wilaya.code).padStart(2, "0"),
-        wilaya: wilaya.name_fr,
-        wilaya_ar: wilaya.name_ar,
-        chef_lieu: titre(commune[0].commune),
-        code_commune: codeCommune,
-        lat: Math.round(lat * 1e4) / 1e4,
-        lng: Math.round(lng * 1e4) / 1e4,
-        methode: principal ? ("bureau_principal" as const) : ("mediane_bureaux" as const),
+        code_wilaya: String(code).padStart(2, "0"),
+        wilaya: name_fr,
+        wilaya_ar: name_ar,
+        chef_lieu: name_fr,
+        lat: Math.round(coordonnees[1] * 1e4) / 1e4,
+        lng: Math.round(coordonnees[0] * 1e4) / 1e4,
       };
     })
     .sort((a, b) => a.code_wilaya.localeCompare(b.code_wilaya));
 }
+
+/**
+ * Fichier publié `points-de-mesure` : la wilaya et son chef-lieu, sans coordonnées. Les coordonnées restent dans
+ * leur donnée d'origine (« Divisions administratives », fichier `wilayas`), avec sa propre licence : elles ne sont
+ * jamais republiées ici sous la licence CC0 des températures.
+ */
+export const pointsPublies = (points: Point[]) =>
+  points.map(({ code_wilaya, wilaya, wilaya_ar, chef_lieu }) => ({
+    code_wilaya,
+    wilaya,
+    wilaya_ar,
+    chef_lieu,
+    source_coordonnees: "divisions-administratives (wilayas)",
+  }));
 
 // ---------------------------------------------------------------------------------------------------------------
 // Séries quotidiennes
@@ -259,7 +252,6 @@ export interface Rapport {
   nb_lignes_annuelles: number;
   normale: readonly [number, number];
   record: { tmax: number; wilaya: string; date: string } | null;
-  points_mediane: string[];
 }
 
 /** Contrôles avant publication : une source tronquée ou un point manquant ne doit pas écraser la donnée. */
@@ -289,7 +281,6 @@ export function verifier(points: Point[], jours: Jour[], calcul: Calcul): Rappor
     nb_lignes_annuelles: calcul.annuel.length,
     normale: NORMALE,
     record: record && record.tmax !== null ? { tmax: record.tmax, wilaya: noms.get(record.code_wilaya) ?? record.code_wilaya, date: record.date } : null,
-    points_mediane: points.filter((point) => point.methode === "mediane_bureaux").map((point) => point.code_wilaya),
   };
 }
 
@@ -335,9 +326,8 @@ async function main(): Promise<void> {
   const sansCache = process.argv.includes("--sans-cache");
   await mkdir(cache, { recursive: true });
 
-  const { donnees: divisions } = await lireJson<{ wilayas: WilayaSource[] }>(`${BASE_DIVISIONS}?format=json&file=wilayas&inline=1`, join(cache, "wilayas.json"), sansCache);
-  const { donnees: bureaux } = await lireJson<BureauPoste[]>(`${BASE_DIVISIONS}?format=json&file=postoffices&inline=1`, join(cache, "postoffices.json"), sansCache);
-  const points = choisirPoints(divisions.wilayas, bureaux);
+  const { donnees: wilayas } = await lireJson<WilayasGeoJson>(`${BASE_DIVISIONS}?format=geojson&file=wilayas&inline=1`, join(cache, "wilayas.geojson"), sansCache);
+  const points = choisirPoints(wilayas);
 
   const fin = dateCompacte(new Date());
   const empreinte = createHash("sha256");
@@ -361,7 +351,7 @@ async function main(): Promise<void> {
   await ecrire("temperatures-annuelles", calcul.annuel);
   await ecrire("temperatures-mensuelles", calcul.mensuel);
   await ecrire("synthese-nationale", calcul.national);
-  await ecrire("points-de-mesure", points);
+  await ecrire("points-de-mesure", pointsPublies(points));
   // Le fichier quotidien (plus d'un million de lignes) n'est publié qu'en CSV.
   await ecrire("temperatures-journalieres", jours, false);
   await writeFile(join(sortie, "rapport.json"), JSON.stringify({ genere_le: new Date().toISOString(), ...rapport, empreinte_sha256: empreinte.digest("hex") }, null, 2) + "\n", "utf8");

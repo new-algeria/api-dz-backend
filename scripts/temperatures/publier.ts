@@ -113,11 +113,11 @@ const champs = {
     "- `temperatures-annuelles` (principal) : par wilaya et par année complète, température moyenne, moyennes des maximales et des minimales, maximale record, jours à 35 °C et à 40 °C ou plus, nuits à 20 °C ou plus, écart à la normale.",
     "- `temperatures-mensuelles` : les mêmes mesures par mois.",
     "- `synthese-nationale` : par année, moyenne des 69 chefs-lieux, écart moyen à la normale, jours à 40 °C cumulés sur les wilayas, nombre de wilayas ayant connu au moins un jour à 40 °C, record de l'année.",
-    "- `points-de-mesure` : le point retenu pour chaque wilaya (chef-lieu, latitude, longitude, méthode).",
+    "- `points-de-mesure` : le chef-lieu retenu pour chaque wilaya ; ses coordonnées sont celles du fichier `wilayas` de la donnée « Divisions administratives » (non recopiées ici).",
     "- `temperatures-journalieres` (CSV seulement, plus d'un million de lignes) : maximale, minimale et moyenne de chaque jour.",
     "",
     "### Méthode",
-    "- Un point par wilaya, au chef-lieu : la position du bureau de poste principal de la commune chef-lieu (fichier `postoffices` de la donnée « Divisions administratives »), sinon la médiane des bureaux de poste de cette commune.",
+    "- Un point par wilaya, au chef-lieu : la position donnée par le fichier ouvert `wilayas` de la donnée « Divisions administratives ».",
     "- Pour chaque point, l'API « daily point » de NASA POWER fournit la température à 2 mètres (maximale `T2M_MAX`, minimale `T2M_MIN`, moyenne `T2M`) depuis 1981.",
     "- Un mois ou une année n'est synthétisé que si au moins 95 % de ses jours sont disponibles ; la normale d'une wilaya n'est calculée que si au moins 27 des 30 années 1991–2020 sont complètes. La synthèse nationale ne retient que les années complètes dans les 69 wilayas.",
     "",
@@ -128,7 +128,7 @@ const champs = {
     "",
     "### Source et licence",
     "- NASA Langley Research Center (LaRC), POWER Project, https://power.larc.nasa.gov/ — données ouvertes de la NASA, réutilisables librement ; la NASA demande de citer : « These data were obtained from the NASA Langley Research Center (LaRC) POWER Project funded through the NASA Earth Science/Applied Science Program. »",
-    "- Points de mesure : GeoAlgeria par Yasser's studio (bureaux de poste, donnée « Divisions administratives »).",
+    "- Points de mesure : chefs-lieux du fichier ouvert `wilayas` de « Divisions administratives » (GeoAlgeria par Yasser's studio).",
     "- Modifications : un point par chef-lieu, synthèses mensuelles, annuelles et nationales, indicateurs de chaleur et écart à la normale calculés par data-dz.",
   ]
     .filter((ligne, index, liste) => ligne !== "" || liste[index - 1] !== "")
@@ -136,7 +136,7 @@ const champs = {
   categorie_slug: "environnement",
   source_slug: "nasa-power",
   licence_code: "CC0-1.0",
-  licence_details: "Données ouvertes de la NASA (POWER Project, NASA Langley Research Center), sans restriction de réutilisation ; citation de la NASA demandée. Points de mesure tirés des bureaux de poste de GeoAlgeria. Synthèses calculées par data-dz.",
+  licence_details: "Données ouvertes de la NASA (POWER Project, NASA Langley Research Center), sans restriction de réutilisation ; citation de la NASA demandée. Points de mesure : chefs-lieux du fichier ouvert `wilayas` de « Divisions administratives » (GeoAlgeria), coordonnées non redistribuées ici. Synthèses calculées par data-dz.",
   url_source: PAGE_POWER,
   mots_cles: ["température", "chaleur", "canicule", "climat", "réchauffement", "météo", "40 °C", "NASA", "حرارة", "موجة حر", "مناخ"],
   frequence_maj: "hebdomadaire",
@@ -149,7 +149,7 @@ const champs = {
     nb_points: rapport.nb_points,
     normale: `${rapport.normale[0]}–${rapport.normale[1]}`,
     record_tmax: rapport.record,
-    methode: "Température à 2 m de NASA POWER (MERRA-2, GEOS-IT) au bureau de poste principal du chef-lieu de chaque wilaya ; synthèses mensuelles et annuelles calculées par data-dz.",
+    methode: "Température à 2 m de NASA POWER (MERRA-2, GEOS-IT) au chef-lieu de chaque wilaya (fichier ouvert `wilayas` de « Divisions administratives ») ; synthèses mensuelles et annuelles calculées par data-dz.",
   },
 };
 
