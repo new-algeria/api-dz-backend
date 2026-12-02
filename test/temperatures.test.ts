@@ -1,27 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { agreger, choisirPoints, lirePower, verifier, type Jour, type Point } from "../scripts/temperatures/calculer.js";
+import { agreger, choisirPoints, lirePower, pointsPublies, verifier, type Jour, type Point } from "../scripts/temperatures/calculer.js";
 
-const wilaya = (code: number, capitale: number) => ({ code, name_fr: `W${code}`, name_ar: `و${code}`, capital_commune_code: capitale });
+const pointWilaya = (code: number, nom: string, coordonnees: [number, number] | null) => ({
+  geometry: coordonnees ? { type: "Point", coordinates: coordonnees } : null,
+  properties: { code, name_fr: nom, name_ar: `و${code}` },
+});
 
 describe("points de mesure", () => {
-  it("bureau principal du chef-lieu, sinon médiane des bureaux de la commune", () => {
-    const points = choisirPoints(
-      [wilaya(16, 1601), wilaya(49, 4901)],
-      [
-        { name: "ALGER RP", commune_code: "1601", commune: "ALGER CENTRE", lat: 36.77, lng: 3.06, postal_code: "16000" },
-        { name: "ALGER 1ER MAI", commune_code: "1601", commune: "ALGER CENTRE", lat: 36.76, lng: 3.07 },
-        { name: "MGUIDEN", commune_code: "4901", commune: "TIMIMOUN", lat: 29.0, lng: 0.0 },
-        { name: "BADRIANE", commune_code: "4901", commune: "TIMIMOUN", lat: 29.2, lng: 0.2 },
-        { name: "TIMIMOUN HAY", commune_code: "4901", commune: "TIMIMOUN", lat: 29.3, lng: 0.3 },
-        { name: "AILLEURS", commune_code: "4902", commune: "AUTRE", lat: 10, lng: 10 },
-      ]
-    );
-    expect(points[0]).toMatchObject({ code_wilaya: "16", chef_lieu: "Alger Centre", lat: 36.77, lng: 3.06, methode: "bureau_principal" });
-    expect(points[1]).toMatchObject({ code_wilaya: "49", lat: 29.2, lng: 0.2, methode: "mediane_bureaux" });
+  it("chef-lieu de chaque wilaya, lu dans le fichier ouvert `wilayas`", () => {
+    const points = choisirPoints({ features: [pointWilaya(49, "Timimoun", [0.2311, 29.2639]), pointWilaya(16, "Alger", [3.058211, 36.776335])] });
+    expect(points.map((point) => point.code_wilaya)).toEqual(["16", "49"]);
+    expect(points[0]).toEqual({ code_wilaya: "16", wilaya: "Alger", wilaya_ar: "و16", chef_lieu: "Alger", lat: 36.7763, lng: 3.0582 });
   });
 
-  it("erreur si un chef-lieu n'a aucun bureau géolocalisé", () => {
-    expect(() => choisirPoints([wilaya(1, 101)], [{ name: "X", commune_code: "0101", commune: "ADRAR", lat: null, lng: null }])).toThrow(/wilaya 1/);
+  it("erreur si une wilaya n'a pas de point", () => {
+    expect(() => choisirPoints({ features: [pointWilaya(1, "Adrar", null)] })).toThrow(/wilaya 1/);
+  });
+
+  it("le fichier publié ne reprend jamais les coordonnées", () => {
+    const publies = pointsPublies(choisirPoints({ features: [pointWilaya(16, "Alger", [3.058211, 36.776335])] }));
+    expect(publies[0]).not.toHaveProperty("lat");
+    expect(publies[0]).not.toHaveProperty("lng");
+    expect(publies[0]).toMatchObject({ code_wilaya: "16", chef_lieu: "Alger" });
   });
 });
 
@@ -65,10 +65,8 @@ const points: Point[] = Array.from({ length: 69 }, (_, i) => ({
   wilaya: `W${i + 1}`,
   wilaya_ar: "",
   chef_lieu: "",
-  code_commune: "",
   lat: 30,
   lng: 3,
-  methode: "bureau_principal",
 }));
 
 describe("synthèses", () => {
