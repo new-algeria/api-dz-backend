@@ -115,8 +115,8 @@ const champs = {
     ar: "السدود الكبرى: مساحة المياه شهرياً من الأقمار الصناعية",
   },
   description: {
-    fr: `Surface en eau de ${barrages.length} grands lacs de barrage d'Algérie, chaque mois depuis ${premiere}, mesurée sur les images du satellite Sentinel-2 (Copernicus). Le plus grand, Beni Haroun, a couvert jusqu'à ${nombre(plusGrand.surface_max_km2)} km². On y voit la sécheresse de 2021 à 2024 et les remontées qui ont suivi. Ce sont des estimations satellites de la surface, pas des volumes.`,
-    en: `Water surface of ${barrages.length} large dam reservoirs in Algeria, every month since ${premiere}, measured on Sentinel-2 satellite images (Copernicus). The largest, Beni Haroun, covered up to ${nombre(plusGrand.surface_max_km2)} km². Satellite estimates of surface area, not volumes.`,
+    fr: `Surface en eau de ${barrages.length} grands lacs de barrage d'Algérie, chaque mois depuis ${premiere}, mesurée sur les images du satellite Sentinel-2 (Copernicus). Le plus grand, ${plusGrand.nom.replace(/^Barrage de /, "")}, a couvert jusqu'à ${nombre(plusGrand.surface_max_km2)} km². De quoi suivre, mois après mois, les sécheresses et les remontées des réservoirs. Ce sont des estimations satellites de la surface, pas des volumes.`,
+    en: `Water surface of ${barrages.length} large dam reservoirs in Algeria, every month since ${premiere}, measured on Sentinel-2 satellite images (Copernicus). The largest, ${plusGrand.nom.replace(/^Barrage de /, "")}, covered up to ${nombre(plusGrand.surface_max_km2)} km². Satellite estimates of surface area, not volumes.`,
     ar: `مساحة المياه في ${barrages.length} من بحيرات السدود الكبرى في الجزائر، كل شهر منذ ${premiere}، مقيسة على صور القمر الصناعي Sentinel-2 (كوبرنيكوس). تقديرات للمساحة بالأقمار الصناعية، وليست أحجاماً.`,
   },
   readme: [
