@@ -171,6 +171,8 @@ export function construireFichiers(wilayas: Wilaya[], inscriptions: Inscription[
           wilaya_ar: lieu.wilaya_ar,
           url_unesco: i.url,
           identifiant_unesco: i.id,
+          // Photo du lieu dans la popup de la carte du site (P18 de Wikidata).
+          wikidata: i.wikidata ?? null,
         },
       });
     }
