@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { lireConfig } from "../config.js";
+import { envoyerParResend } from "../lib/email.js";
 import { ErreurApi } from "../lib/erreurs.js";
 import { construireEmailInscription, doitSignalerInscription, SITES_INSCRIPTION } from "../lib/inscriptions.js";
 import { supabaseAdmin, supabasePublic } from "../lib/supabase.js";
@@ -22,20 +23,6 @@ const ResultatSignalement = z
     reason: z.enum(["already_reported", "not_recent", "unconfigured"]).optional(),
   })
   .openapi("ResultatSignalementInscription");
-
-/** Envoie l'email par l'API Resend ; la clé d'idempotence empêche un doublon si deux onglets appellent en même temps. */
-async function envoyerParResend(cle: string, expediteur: string, destinataire: string, email: ReturnType<typeof construireEmailInscription>, idempotence: string) {
-  const reponse = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${cle}`, "Content-Type": "application/json", "Idempotency-Key": idempotence },
-    body: JSON.stringify({ from: expediteur, to: [destinataire], subject: email.sujet, html: email.html, text: email.texte }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!reponse.ok) {
-    console.error("inscriptions: Resend a refusé l'envoi", reponse.status, await reponse.text().catch(() => ""));
-    throw new ErreurApi(502, "email_failed", "L'email n'a pas pu être envoyé.");
-  }
-}
 
 routesMembres.openapi(
   createRoute({
