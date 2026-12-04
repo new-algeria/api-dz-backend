@@ -217,6 +217,15 @@ Au premier passage d'un nouveau membre connecté, data-dz et New Algeria appelle
 - Configuration : `RESEND_API_KEY` dans les variables Vercel de l'API (même compte Resend que la fonction Edge `envoyer-email`). Sans elle, la route répond `{ "sent": false, "reason": "unconfigured" }` et rien ne casse. Facultatif : `EMAIL_EXPEDITEUR` (défaut `data-dz <notifications@data-dz.com>`, domaine vérifié chez Resend), `EMAIL_ADMIN`.
 - CORS : origines de `ORIGINES_ADMIN` plus `newalgeria.org`, `www.newalgeria.org` et `localhost:8080`.
 
+### Résumé du lundi (`POST /v1/admin/weekly-summary`)
+
+Chaque lundi à 8 h 13 (heure d'Alger), le workflow `.github/workflows/resume-hebdo.yml` appelle la route avec `CLE_SYNCHRO` ; l'API envoie à `EMAIL_ADMIN` le résumé de la semaine écoulée (lundi → lundi, heure d'Alger) : vues et téléchargements avec l'évolution par rapport à la semaine précédente, nouveaux inscrits (et combien ont déjà téléchargé), membres qui ont téléchargé, total des membres, 5 données les plus téléchargées, 3 données en hausse, recherches sans résultat. Code : `src/lib/resume-hebdo.ts` (testé).
+
+- **Migration data-dz `20261207000046_statistiques_avancees.sql` requise** : elle crée `analytics_donnees`, `analytics_membres`, `analytics_recherches` et les ouvre au `service_role`. Sans elle : 503 `schema_outdated`.
+- Une seule fois par semaine : clé d'idempotence Resend `resume-hebdo-<date du lundi>` (relancer le workflow le même jour n'envoie rien de plus).
+- `{"dry_run": true}` renvoie le sujet et le texte sans rien envoyer (option « Essai » du lancement manuel, cochée par défaut). Session d'un membre : administrateurs seulement (la permission `donnees.gerer` ne suffit pas).
+- Sans `RESEND_API_KEY` : `{ "sent": false, "reason": "unconfigured" }`.
+
 ## Mise en production (une fois)
 
 1. **Vercel** (projet déjà relié à `api.data-dz.com`) : Settings → Build & Deployment → Framework Preset **Hono** (aussi fixé par `vercel.json`), sans commande de build ni dossier de sortie personnalisés. Settings → Functions → **région** = celle de la base Supabase. Ajouter les variables de `.env.example`, dont `OPENAI_API_KEY` pour activer DjazAI.

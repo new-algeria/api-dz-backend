@@ -1,0 +1,38 @@
+# Résumé de la semaine écoulée envoyé chaque lundi matin à l'équipe (EMAIL_ADMIN de l'API).
+# Secrets : API_URL et CLE_SYNCHRO (les mêmes que les synchronisations). L'API calcule et envoie l'email ;
+# un même lundi n'envoie jamais deux emails (clé d'idempotence côté Resend).
+name: Résumé du lundi
+
+on:
+  schedule:
+    - cron: "13 7 * * 1" # lundi 8 h 13 à Alger
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : afficher le résumé dans le journal, ne rien envoyer"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  resume:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Demander le résumé à l'API
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
+          ESSAI: ${{ github.event_name == 'workflow_dispatch' && inputs.essai || false }}
+        run: |
+          set -euo pipefail
+          if [ -z "${API_URL}" ] || [ -z "${CLE_SYNCHRO}" ]; then echo "::error::Secrets API_URL et CLE_SYNCHRO requis"; exit 1; fi
+          code=$(curl -sS -o reponse.json -w '%{http_code}' --max-time 90 -X POST "${API_URL%/}/v1/admin/weekly-summary" \
+            -H "Authorization: Bearer ${CLE_SYNCHRO}" -H "Content-Type: application/json" \
+            -d "{\"dry_run\": ${ESSAI}}")
+          jq -r '.subject // .detail // .' reponse.json
+          if [ "${ESSAI}" = "true" ]; then jq -r '.text // empty' reponse.json; fi
+          if [ "$code" != "200" ]; then echo "::error::Réponse HTTP $code"; exit 1; fi
+          if [ "${ESSAI}" != "true" ] && [ "$(jq -r '.sent' reponse.json)" != "true" ]; then echo "::warning::Email non envoyé ($(jq -r '.reason // "?"' reponse.json))"; fi

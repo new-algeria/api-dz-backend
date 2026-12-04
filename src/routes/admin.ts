@@ -21,6 +21,10 @@ import {
   TAILLE_MAX_ILLUSTRATION,
 } from "../lib/admin.js";
 import { sansCache } from "../lib/cache-http.js";
+import { lireConfig } from "../config.js";
+import { envoyerParResend } from "../lib/email.js";
+import { chargerChiffresHebdo, construireResumeHebdo, semaineEcoulee } from "../lib/resume-hebdo.js";
+import { supabaseAdmin } from "../lib/supabase.js";
 import { publierProposition } from "../lib/propositions.js";
 import { ErreurApi } from "../lib/erreurs.js";
 import { chargerSynchro, DECLENCHEURS, enregistrerExecution, listerSynchros, modifierSynchro, STATUTS_EXECUTION } from "../lib/synchro.js";
@@ -743,5 +747,48 @@ routesAdmin.openapi(
   async (c) => {
     const corps = c.req.header("content-type")?.includes("application/json") ? c.req.valid("json") : {};
     return c.json(await publierProposition(c.req.valid("param").id, c.get("acteur"), corps), 200);
+  }
+);
+
+routesAdmin.openapi(
+  createRoute({
+    method: "post",
+    path: "/v1/admin/weekly-summary",
+    tags: ["Administration"],
+    summary: "Envoyer le résumé de la semaine écoulée",
+    description:
+      "Calcule la semaine écoulée (lundi → lundi, heure d'Alger) comparée à la précédente : vues, téléchargements, inscrits, données les plus téléchargées et en hausse, recherches sans résultat. " +
+      "Envoie l'email à l'équipe (EMAIL_ADMIN), une seule fois par semaine (clé d'idempotence). `dry_run: true` renvoie le texte sans rien envoyer. " +
+      "Clé des scripts (`CLE_SYNCHRO`, GitHub Action du lundi) ou session d'un administrateur.",
+    security: securite,
+    request: {
+      body: { content: { "application/json": { schema: z.object({ dry_run: z.boolean().optional() }) } }, required: false },
+    },
+    responses: {
+      ...ok(z.object({ sent: z.boolean(), subject: z.string(), text: z.string().optional(), reason: z.enum(["unconfigured"]).optional() }), "Résumé"),
+      ...reponsesErreur(401, 403, 502, 503),
+    },
+  }),
+  async (c) => {
+    const acteur = c.get("acteur");
+    if (acteur.type === "admin" && !acteur.admin) throw new ErreurApi(403, "forbidden", "Réservé aux administrateurs.");
+    const corps = c.req.header("content-type")?.includes("application/json") ? c.req.valid("json") : {};
+    const config = lireConfig();
+    if (!config.SUPABASE_SECRET_KEY) throw new ErreurApi(503, "unconfigured", "Clé Supabase secrète absente.");
+
+    const semaine = semaineEcoulee();
+    let email;
+    try {
+      email = construireResumeHebdo(await chargerChiffresHebdo(supabaseAdmin(), semaine));
+    } catch (erreur) {
+      const code = (erreur as { code?: string }).code;
+      // Fonction absente (migration 20261207000046 non appliquée) ou refus du service_role.
+      if (code === "PGRST202" || code === "42883" || code === "42501") throw new ErreurApi(503, "schema_outdated", "Appliquez la migration 20261207000046 de data-dz.");
+      throw erreur;
+    }
+    if (corps.dry_run) return c.json({ sent: false, subject: email.sujet, text: email.texte }, 200);
+    if (!config.RESEND_API_KEY) return c.json({ sent: false, subject: email.sujet, reason: "unconfigured" as const }, 200);
+    await envoyerParResend(config.RESEND_API_KEY, config.EMAIL_EXPEDITEUR, config.EMAIL_ADMIN, email, `resume-hebdo-${semaine.debut.toISOString().slice(0, 10)}`);
+    return c.json({ sent: true, subject: email.sujet }, 200);
   }
 );
