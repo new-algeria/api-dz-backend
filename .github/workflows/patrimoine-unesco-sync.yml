@@ -1,0 +1,98 @@
+# Publication du patrimoine de l'Algérie à l'UNESCO (liste tenue à la main dans scripts/patrimoine-unesco/inscriptions.ts).
+# Aucune clé externe : seules API_URL et CLE_SYNCHRO servent à lire les contours des wilayas et à publier.
+# Après une mise à jour de la liste (session du Comité en décembre), lancer l'action à la main avec « forcer ».
+name: Synchro patrimoine-unesco
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/patrimoine-unesco/**"
+      - "scripts/osm/nettoyage.ts"
+      - ".github/workflows/patrimoine-unesco-sync.yml"
+  schedule:
+    - cron: "23 7 20 12 *"
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : calculer et rapporter, ne rien publier"
+        type: boolean
+        default: true
+      forcer:
+        description: "Forcer : ignorer l'échéance"
+        type: boolean
+        default: false
+
+concurrency:
+  group: patrimoine-unesco-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  controle-branche:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      SYNCHRO_ESSAI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Tester
+        run: npx vitest run test/patrimoine-unesco.test.ts
+
+      - name: Vérifier la publication sans écrire
+        run: npx tsx scripts/patrimoine-unesco/publier.ts --essai --sortie "$RUNNER_TEMP/unesco"
+
+      - name: Conserver les fichiers calculés
+        uses: actions/upload-artifact@v4
+        with:
+          name: patrimoine-unesco-sortie
+          path: ${{ runner.temp }}/unesco/
+          if-no-files-found: error
+          retention-days: 14
+
+  synchro:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
+      SYNCHRO_ESSAI: ${{ inputs.essai }}
+      SYNCHRO_FORCER: ${{ inputs.forcer }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Début de l'exécution
+        run: echo "SYNCHRO_DEBUT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Échéance
+        id: echeance
+        run: npx tsx scripts/patrimoine-unesco/publier.ts --verifier
+
+      - name: Publier et rapporter
+        id: publication
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/patrimoine-unesco/publier.ts --sortie "$RUNNER_TEMP/unesco"
+
+      - name: Rapporter l'échec
+        if: failure() && steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/patrimoine-unesco/publier.ts --echec "Échec de la GitHub Action, voir les journaux."
