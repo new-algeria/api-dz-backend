@@ -32,4 +32,5 @@ scripts/commerce-exterieur/cache/
 scripts/commerce-exterieur/sortie/
 scripts/urbanisation/cache/
 scripts/urbanisation/sortie/
+scripts/barrages/sortie/
 scripts/urbanisation/__pycache__/
