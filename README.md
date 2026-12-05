@@ -265,6 +265,14 @@ Limites : couverture NEIC/PDE non exhaustive par rapport au CRAAG ; événements
 
 Chaque vue de fiche (`/view`, origine `site`, jamais de compte) et chaque téléchargement (`/download`, origine `api` ; `/download-link`, origine `site`, avec le compte du membre connecté) passe par `compterEvenementDonnee()` (`src/lib/catalogue.ts`), qui appelle `enregistrer_evenement_donnee` : compteur cumulé `nb_vues` / `nb_telechargements` et ligne datée dans `evenements_donnees` (fichier, format, origine). Migration data-dz `20261120000032_evenements_donnees.sql` ; tant qu'elle manque, l'ancienne fonction `compter_evenement_donnee` prend le relais (compteurs seuls). La page `/admin/analytics` du site lit ces données par les fonctions `analytics_*` de la base (admins seulement). Rétention de 12 mois.
 
+## Synchronisation « L'Algérie et ses partenaires » (scripts/partenaires/)
+
+La donnée `partenaires-algerie` donne, pour chaque pays, les échanges de biens avec l'Algérie (repris de `commerce-exterieur-algerie`), l'aide publique au développement versée à l'Algérie (OCDE, CAD 2a, CC BY 4.0) et les étudiants algériens accueillis (UNESCO-UIS, CC BY-SA 3.0 IGO), avec le contour Natural Earth, l'identifiant Wikidata et le drapeau (P41) de chaque pays. Fichier principal `partenaires` (GeoJSON), puis `pays-par-annee`, `aide-au-developpement` et `etudiants-a-l-etranger`, chacun avec sa source et sa licence.
+
+- Workflow : `.github/workflows/partenaires-sync.yml`, chaque lundi, réglé via la ligne `partenaires` de `synchronisations` (30 jours).
+- Migration data-dz : `20261208000047_synchro_partenaires.sql` (source `ocde`, licences et ligne de synchronisation).
+- Détails : `scripts/partenaires/README.md`.
+
 ## Synchronisation de l'équipe d'Algérie de football (scripts/football/)
 
 La donnée `equipe-algerie-foot-m` reprend tous les matchs de l'équipe A masculine depuis 1963 à partir de *International football results from 1872* (Mart Jürisoo, domaine public CC0) : fichier principal `bilan-annuel`, puis `matchs`, `bilan-adversaires`, `bilan-competitions`, `tirs-au-but` et `buteurs` (partiels, environ 30 % des buts), en JSON et CSV.
