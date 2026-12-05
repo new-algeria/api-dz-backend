@@ -36,4 +36,6 @@ scripts/barrages/sortie/
 scripts/urbanisation/__pycache__/
 scripts/partenaires/cache/
 scripts/partenaires/sortie/
+scripts/lumieres-nuit/cache/
+scripts/lumieres-nuit/sortie/
 __pycache__/
