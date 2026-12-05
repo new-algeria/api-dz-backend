@@ -32,6 +32,15 @@ describe("lecture des sources", () => {
     expect(lireOcde(csv)).toEqual([{ annee: 2024, code: "KOR", libelle_en: "Korea", mesure: "206", valeur: 3.845126 }]);
   });
 
+  it("OCDE : format csvfilewithlabels (code et libellé dans deux colonnes)", () => {
+    const csv = [
+      "STRUCTURE,STRUCTURE_ID,STRUCTURE_NAME,ACTION,DONOR,Donor,RECIPIENT,Recipient,MEASURE,Measure,UNIT_MEASURE,Unit of measure,PRICE_BASE,Price base,TIME_PERIOD,Time period,OBS_VALUE,Observation value,UNIT_MULT,Unit multiplier",
+      "DATAFLOW,X,DAC2A,I,KOR,Korea,DZA,Algeria,206,ODA,USD,US dollar,V,Current prices,2024,,3.845126,,6,Millions",
+      "DATAFLOW,X,DAC2A,I,KOR,Korea,DZA,Algeria,240,Gross ODA,USD,US dollar,Q,Constant prices,2024,,4.1,,6,Millions",
+    ].join("\n");
+    expect(lireOcde(csv)).toEqual([{ annee: 2024, code: "KOR", libelle_en: "Korea", mesure: "206", valeur: 3.845126 }]);
+  });
+
   it("UIS : valeurs absentes écartées, estimations arrondies et signalées", () => {
     expect(
       lireUis({

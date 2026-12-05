@@ -100,7 +100,11 @@ export interface LigneOcde {
   valeur: number;
 }
 
-/** CSV SDMX de l'OCDE (`labels=both` : « FRA: France »). Ne garde que les prix courants des mesures 206 et 240. */
+/**
+ * CSV SDMX de l'OCDE, sous ses deux formes : `labels=both` (« DONOR: Donor » = « FRA: France ») ou
+ * `format=csvfilewithlabels` (colonnes « DONOR » = « FRA » et « Donor » = « France »).
+ * Ne garde que les prix courants des mesures 206 et 240.
+ */
 export function lireOcde(texte: string): LigneOcde[] {
   const { data } = Papa.parse<Record<string, string>>(texte.replace(/^﻿/, ""), { header: true, skipEmptyLines: true });
   const colonne = (ligne: Record<string, string>, id: string) => {
@@ -108,7 +112,12 @@ export function lireOcde(texte: string): LigneOcde[] {
     return cle ? (ligne[cle] ?? "") : "";
   };
   const code = (valeur: string) => valeur.split(":")[0].trim();
-  const libelle = (valeur: string) => valeur.includes(":") ? valeur.slice(valeur.indexOf(":") + 1).trim() : valeur.trim();
+  const libelleDe = (ligne: Record<string, string>, id: string) => {
+    const valeur = colonne(ligne, id);
+    if (valeur.includes(":")) return valeur.slice(valeur.indexOf(":") + 1).trim();
+    const cle = Object.keys(ligne).find((k) => k !== id && k.toLowerCase() === id.toLowerCase());
+    return (cle && ligne[cle]?.trim()) || valeur.trim();
+  };
   const lignes: LigneOcde[] = [];
   for (const ligne of data) {
     const mesure = code(colonne(ligne, "MEASURE"));
@@ -118,7 +127,7 @@ export function lireOcde(texte: string): LigneOcde[] {
     const annee = Number(colonne(ligne, "TIME_PERIOD"));
     if (!Number.isFinite(valeur) || !Number.isInteger(annee) || colonne(ligne, "OBS_VALUE").trim() === "") continue;
     const donneur = colonne(ligne, "DONOR");
-    lignes.push({ annee, code: code(donneur), libelle_en: libelle(donneur), mesure, valeur: valeur * 10 ** (multiplicateur - 6) });
+    lignes.push({ annee, code: code(donneur), libelle_en: libelleDe(ligne, "DONOR"), mesure, valeur: valeur * 10 ** (multiplicateur - 6) });
   }
   return lignes;
 }
@@ -515,7 +524,19 @@ export function verifier(resultat: ResultatCalcul, anneeCourante = new Date().ge
 
 // ---------------------------------------------------------------- Téléchargements
 
-async function lireTexte(url: string, chemin: string, sansCache: boolean, accept = "application/json"): Promise<string> {
+type Requete = { url: string; accept: string };
+
+/**
+ * L'OCDE répond parfois 500 (serveur chargé, adresses des runners GitHub) : 6 essais espacés jusqu'à 2 min,
+ * en alternant l'en-tête `Accept` CSV et le paramètre `format=csvfilewithlabels`.
+ */
+export const REQUETES_OCDE: Requete[] = [
+  { url: URL_OCDE, accept: "application/vnd.sdmx.data+csv;version=2.0.0;labels=both" },
+  { url: `${URL_OCDE}?format=csvfilewithlabels`, accept: "text/csv, */*" },
+];
+const ATTENTES_OCDE_S = [15, 30, 60, 90, 120];
+
+async function lireTexte(url: string | Requete[], chemin: string, sansCache: boolean, accept = "application/json", attentes = [5, 10]): Promise<string> {
   if (!sansCache) {
     try {
       return await readFile(chemin, "utf8");
@@ -523,17 +544,20 @@ async function lireTexte(url: string, chemin: string, sansCache: boolean, accept
       // À télécharger.
     }
   }
+  const requetes = typeof url === "string" ? [{ url, accept }] : url;
   for (let essai = 1; ; essai++) {
+    const requete = requetes[(essai - 1) % requetes.length];
     try {
-      const reponse = await fetch(url, { headers: { "user-agent": AGENT, accept }, signal: AbortSignal.timeout(180_000) });
-      if (!reponse.ok) throw new Error(`HTTP ${reponse.status} pour ${url}`);
+      const reponse = await fetch(requete.url, { headers: { "user-agent": AGENT, accept: requete.accept }, signal: AbortSignal.timeout(180_000) });
+      if (!reponse.ok) throw new Error(`HTTP ${reponse.status} pour ${requete.url}`);
       const texte = await reponse.text();
       await writeFile(chemin, texte, "utf8");
       return texte;
     } catch (erreur) {
-      if (essai >= 3) throw erreur;
-      console.log(`Nouvel essai (${essai}) : ${(erreur as Error).message}`);
-      await new Promise((r) => setTimeout(r, 5000 * essai));
+      if (essai > attentes.length) throw erreur;
+      const attente = attentes[essai - 1];
+      console.log(`Nouvel essai dans ${attente} s (${essai}) : ${(erreur as Error).message}`);
+      await new Promise((r) => setTimeout(r, attente * 1000));
     }
   }
 }
@@ -582,7 +606,7 @@ async function principal() {
 
   const [commerceTexte, ocdeTexte, uisTexte, contoursTexte] = await Promise.all([
     lireTexte(URL_COMMERCE, join(cache, "partenaires.json"), sansCache),
-    lireTexte(URL_OCDE, join(cache, "ocde-dac2a.csv"), sansCache, "application/vnd.sdmx.data+csv;version=2.0.0;labels=both"),
+    lireTexte(REQUETES_OCDE, join(cache, "ocde-dac2a.csv"), sansCache, undefined, ATTENTES_OCDE_S),
     lireTexte(URL_UIS, join(cache, "uis-26421.json"), sansCache),
     lireTexte(URL_CONTOURS, join(cache, "ne_50m_admin_0_countries.geojson"), sansCache),
   ]);
