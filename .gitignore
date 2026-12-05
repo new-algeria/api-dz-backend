@@ -34,3 +34,5 @@ scripts/urbanisation/cache/
 scripts/urbanisation/sortie/
 scripts/barrages/sortie/
 scripts/urbanisation/__pycache__/
+scripts/partenaires/cache/
+scripts/partenaires/sortie/
