@@ -40,4 +40,6 @@ scripts/energies-renouvelables/cache/
 scripts/energies-renouvelables/sortie/
 scripts/lumieres-nuit/cache/
 scripts/lumieres-nuit/sortie/
+scripts/vegetation/cache/
+scripts/vegetation/sortie/
 __pycache__/
