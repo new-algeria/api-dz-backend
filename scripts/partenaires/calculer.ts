@@ -49,6 +49,9 @@ const NOMS_IMPOSES: Record<string, Noms> = {
 /** Identifiants Wikidata imposés : Natural Earth relie la Palestine à la région (Q23792, sans drapeau), pas à l'État. */
 export const QIDS_IMPOSES: Record<string, string> = { PSE: "Q219060" };
 
+/** Pays jamais présentés comme partenaires (demande du responsable) : ni carte, ni vue par année, ni aide, ni étudiants. */
+export const PAYS_EXCLUS = new Set(["ISR"]);
+
 /** Identifiant Wikidata d'un contour Natural Earth (avec `QIDS_IMPOSES`). */
 export function qidContour(proprietes: Record<string, unknown>): string | null {
   const code = codeContour(proprietes);
@@ -288,7 +291,12 @@ export function estRegroupementOcde(code: string): boolean {
   return /[_]/.test(code) || /^(DAC|DACEU|G7|WXDAC|ALLM|ALLD)$/.test(code) || /^\d[A-Z]+0$/.test(code);
 }
 
-export function calculer({ commerce, ocde, uis, contours, drapeaux }: Entrees) {
+export function calculer(entrees: Entrees) {
+  const { drapeaux } = entrees;
+  const commerce = entrees.commerce.filter((l) => !PAYS_EXCLUS.has(l.code_iso3));
+  const ocde = entrees.ocde.filter((l) => !PAYS_EXCLUS.has(l.code));
+  const uis = entrees.uis.filter((l) => !PAYS_EXCLUS.has(l.code_iso3));
+  const contours = entrees.contours.filter((e) => !PAYS_EXCLUS.has(codeContour(e.properties) ?? ""));
   if (!commerce.length) throw new Error("Aucune ligne de commerce.");
 
   // Noms et identifiants par code ISO 3 : contours d'abord (ISO 2, Wikidata), puis fichier du commerce.

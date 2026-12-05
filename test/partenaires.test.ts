@@ -92,6 +92,7 @@ describe("calcul", () => {
     contour({ ISO_A3_EH: "NZL", ISO_A2_EH: "NZ", WIKIDATAID: "Q664", CONTINENT: "Oceania" }, 6),
     contour({ ISO_A3_EH: "DZA", ISO_A2_EH: "DZ", WIKIDATAID: "Q262", CONTINENT: "Africa" }, 8),
     contour({ ISO_A3_EH: "ATA", ISO_A2_EH: "AQ", WIKIDATAID: "Q51", CONTINENT: "Antarctica" }, 10),
+    contour({ ISO_A3_EH: "ISR", ISO_A2_EH: "IL", WIKIDATAID: "Q801", CONTINENT: "Asia" }, 12),
   ];
   const resultat = calculer({
     commerce,
@@ -101,11 +102,13 @@ describe("calcul", () => {
       { annee: 2024, code: "ALLD", libelle_en: "Official donors", mesure: "206", valeur: 200 },
       { annee: 2024, code: "DAC", libelle_en: "DAC countries", mesure: "206", valeur: 150 },
       { annee: 2024, code: "4EU001", libelle_en: "EU Institutions", mesure: "206", valeur: 38.9 },
+      { annee: 2022, code: "ISR", libelle_en: "Israel", mesure: "206", valeur: 0.04 },
     ],
     uis: [
       { annee: 2023, code_iso3: "KOR", etudiants: 19, estimation: false },
       { annee: 2024, code_iso3: "KOR", etudiants: 27, estimation: false },
       { annee: 2024, code_iso3: "PSE", etudiants: 12, estimation: true },
+      { annee: 2014, code_iso3: "ISR", etudiants: 3, estimation: false },
     ],
     contours,
     drapeaux: new Map([
@@ -135,6 +138,16 @@ describe("calcul", () => {
     expect(coree.nom_ar).toMatch(/كوريا/);
     // Ordre des propriétés : la popup du site montre les 3 premiers champs texte (nom, résumé, nom arabe).
     expect(Object.keys(coree).slice(0, 4)).toEqual(["nom", "resume", "nom_ar", "resume_ar"]);
+  });
+
+  it("pays exclus : jamais sur la carte ni dans les autres fichiers", () => {
+    const codes = [
+      ...resultat.carte.features.map((f) => f.properties.code_iso3),
+      ...resultat.parAnnee.map((l) => l.code_iso3),
+      ...resultat.aide.map((a) => a.code_donneur),
+      ...resultat.etudiants.map((l) => l.code_iso3),
+    ];
+    expect(codes).not.toContain("ISR");
   });
 
   it("noms imposés : Palestine", () => {

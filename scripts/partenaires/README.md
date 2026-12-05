@@ -35,6 +35,7 @@ donnée), avec la source `cepii-baci`. Chaque groupe de fichiers est publié dan
 ## À savoir
 
 - Noms tirés du code ISO (`Intl.DisplayNames`), sauf `NOMS_IMPOSES` (Palestine : l'Algérie reconnaît l'État de Palestine).
+- Pays exclus de tous les fichiers (`PAYS_EXCLUS`, demande du responsable) : Israël.
 - Année de référence d'une source (`anneeReference()`) : la dernière année bien couverte. L'UIS et l'OCDE publient
   l'année en cours au fil de l'eau (3 pays seulement pour l'UIS en 2026), qui ne doit pas désigner « le premier pays ».
 - Étudiants : tous les pays ne déclarent pas chaque année, un total mondial serait incomplet.
