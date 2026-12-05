@@ -7,6 +7,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+import calculer
 from calculer import TAILLE_TUILE, Cumuls, cumuler, lire_radiance, surface_cellules, transformation_tuile
 
 
@@ -68,3 +69,15 @@ class TestCumuls(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestJeton(unittest.TestCase):
+    def test_prefixe_et_guillemets_retires(self):
+        import os
+
+        for brut in ("  abc.def ", "Bearer abc.def", '"abc.def"', "bearer   abc.def\n"):
+            os.environ["EARTHDATA_TOKEN"] = brut
+            self.assertEqual(calculer.jeton(), "abc.def")
+        os.environ["EARTHDATA_TOKEN"] = "  "
+        self.assertIsNone(calculer.jeton())
+        del os.environ["EARTHDATA_TOKEN"]
