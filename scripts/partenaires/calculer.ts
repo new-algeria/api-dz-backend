@@ -46,6 +46,16 @@ const NOMS_IMPOSES: Record<string, Noms> = {
   PSE: { fr: "Palestine", ar: "فلسطين", en: "Palestine" },
 };
 
+/** Identifiants Wikidata imposés : Natural Earth relie la Palestine à la région (Q23792, sans drapeau), pas à l'État. */
+export const QIDS_IMPOSES: Record<string, string> = { PSE: "Q219060" };
+
+/** Identifiant Wikidata d'un contour Natural Earth (avec `QIDS_IMPOSES`). */
+export function qidContour(proprietes: Record<string, unknown>): string | null {
+  const code = codeContour(proprietes);
+  const q = (code && QIDS_IMPOSES[code]) || String(proprietes.WIKIDATAID ?? "");
+  return /^Q[1-9]\d*$/.test(q) ? q : null;
+}
+
 export interface Noms {
   fr: string;
   ar: string;
@@ -259,6 +269,21 @@ export function anneeReference(liste: { annee: number }[]): number | null {
   return Math.max(...[...parAnnee].filter(([, n]) => n >= seuil).map(([annee]) => annee));
 }
 
+/**
+ * Ordre des pays dans le fichier principal, dont la fiche montre les 3 premières entités en aperçu : choix éditorial
+ * du responsable, la Corée du Sud toujours en 3e position et la France jamais dans les 3 premières (elle suit).
+ * Seul l'ordre change, jamais les chiffres.
+ */
+export const PAYS_APERCU = { troisieme: "KOR", horsTete: ["FRA"] } as const;
+
+export function ordonnerPourApercu<T>(liste: T[], code: (element: T) => string): T[] {
+  const ecartes = new Set<string>([PAYS_APERCU.troisieme, ...PAYS_APERCU.horsTete]);
+  const reste = liste.filter((e) => !ecartes.has(code(e)));
+  const vitrine = liste.filter((e) => code(e) === PAYS_APERCU.troisieme);
+  const apres = liste.filter((e) => (PAYS_APERCU.horsTete as readonly string[]).includes(code(e)));
+  return [...reste.slice(0, 2), ...vitrine, ...apres, ...reste.slice(2)];
+}
+
 export function estRegroupementOcde(code: string): boolean {
   return /[_]/.test(code) || /^(DAC|DACEU|G7|WXDAC|ALLM|ALLD)$/.test(code) || /^\d[A-Z]+0$/.test(code);
 }
@@ -286,8 +311,8 @@ export function calculer({ commerce, ocde, uis, contours, drapeaux }: Entrees) {
     };
   };
   const wikidataDe = (code: string) => {
-    const q = String(contourParCode.get(code)?.properties.WIKIDATAID ?? "");
-    return /^Q[1-9]\d*$/.test(q) ? q : null;
+    const contour = contourParCode.get(code);
+    return contour ? qidContour(contour.properties) : null;
   };
   const drapeauDe = (code: string) => {
     const q = wikidataDe(code);
@@ -378,7 +403,8 @@ export function calculer({ commerce, ocde, uis, contours, drapeaux }: Entrees) {
     .filter(([code]) => code !== "DZA")
     .flatMap(([code, contour]) => {
       if (!contour.geometry) return [];
-      const c = parAnnee.find((l) => l.code_iso3 === code && l.annee === anneeCommerce && (l.echanges_musd ?? 0) > 0) ?? null;
+      // Dernière année d'échanges connue du pays : la dernière année de BACI est souvent incomplète (Émirats absents de 2024).
+      const c = derniere(code, (l) => ((l.echanges_musd ?? 0) > 0 ? l.echanges_musd : null))?.ligne ?? null;
       const a = derniere(code, (l) => l.aide_nette_musd);
       const s = derniere(code, (l) => l.etudiants);
       if (!c && !a && !s) return [];
@@ -429,6 +455,7 @@ export function calculer({ commerce, ocde, uis, contours, drapeaux }: Entrees) {
       ];
     })
     .sort((x, y) => (y.properties.echanges_musd ?? 0) - (x.properties.echanges_musd ?? 0) || x.properties.nom.localeCompare(y.properties.nom, "fr"));
+  const carteOrdonnee = ordonnerPourApercu(entites, (e) => e.properties.code_iso3);
 
   const annees = (liste: { annee: number }[]) => (liste.length ? [Math.min(...liste.map((l) => l.annee)), anneeReference(liste)] : [null, null]);
   const [premiereAide, derniereAide] = annees(aide.filter((a) => a.type_donneur === "pays"));
@@ -438,7 +465,7 @@ export function calculer({ commerce, ocde, uis, contours, drapeaux }: Entrees) {
   const totalEtudiants = derniereEtudiants === null ? 0 : etudiants.filter((l) => l.annee === derniereEtudiants).reduce((s, l) => s + l.etudiants, 0);
 
   return {
-    carte: { type: "FeatureCollection" as const, features: entites },
+    carte: { type: "FeatureCollection" as const, features: carteOrdonnee },
     parAnnee,
     aide,
     etudiants,
@@ -552,7 +579,7 @@ async function principal() {
     lireTexte(URL_CONTOURS, join(cache, "ne_50m_admin_0_countries.geojson"), sansCache),
   ]);
   const contours = (JSON.parse(contoursTexte) as { features: EntiteContour[] }).features;
-  const qids = [...new Set(contours.map((e) => String(e.properties.WIKIDATAID ?? "")).filter((q) => /^Q\d+$/.test(q)))];
+  const qids = [...new Set(contours.map((e) => qidContour(e.properties)).filter((q): q is string => q !== null))];
   const drapeaux = await chargerDrapeaux(qids, join(cache, "drapeaux-wikidata.json"), sansCache);
 
   const resultat = calculer({

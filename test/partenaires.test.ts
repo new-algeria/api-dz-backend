@@ -8,6 +8,7 @@ import {
   lireDrapeaux,
   lireOcde,
   lireUis,
+  ordonnerPourApercu,
   verifier,
   type EntiteContour,
   type LigneCommerce,
@@ -87,7 +88,7 @@ describe("calcul", () => {
   const contours = [
     contour({ ISO_A3_EH: "ITA", ISO_A2_EH: "IT", WIKIDATAID: "Q38", CONTINENT: "Europe" }, 0),
     contour({ ISO_A3_EH: "KOR", ISO_A2_EH: "KR", WIKIDATAID: "Q884", CONTINENT: "Asia" }, 2),
-    contour({ ISO_A3_EH: "PSE", ISO_A2_EH: "PS", WIKIDATAID: "Q219060", CONTINENT: "Asia" }, 4),
+    contour({ ISO_A3_EH: "PSE", ISO_A2_EH: "PS", WIKIDATAID: "Q23792", CONTINENT: "Asia" }, 4),
     contour({ ISO_A3_EH: "NZL", ISO_A2_EH: "NZ", WIKIDATAID: "Q664", CONTINENT: "Oceania" }, 6),
     contour({ ISO_A3_EH: "DZA", ISO_A2_EH: "DZ", WIKIDATAID: "Q262", CONTINENT: "Africa" }, 8),
     contour({ ISO_A3_EH: "ATA", ISO_A2_EH: "AQ", WIKIDATAID: "Q51", CONTINENT: "Antarctica" }, 10),
@@ -115,8 +116,8 @@ describe("calcul", () => {
   });
 
   it("carte : un pays par relation, ni l'Algérie, ni l'Antarctique, ni un pays sans échange réel", () => {
-    expect(resultat.carte.features.map((f) => f.properties.code_iso3)).toEqual(["ITA", "KOR", "PSE"]);
-    const coree = resultat.carte.features[1].properties;
+    expect(resultat.carte.features.map((f) => f.properties.code_iso3).sort()).toEqual(["ITA", "KOR", "PSE"]);
+    const coree = resultat.carte.features.find((f) => f.properties.code_iso3 === "KOR")!.properties;
     expect(coree).toMatchObject({
       nom: "Corée du Sud",
       continent: "Asie",
@@ -137,7 +138,13 @@ describe("calcul", () => {
   });
 
   it("noms imposés : Palestine", () => {
-    expect(resultat.carte.features[2].properties).toMatchObject({ nom: "Palestine", nom_ar: "فلسطين", etudiants: 12 });
+    expect(resultat.carte.features.find((f) => f.properties.code_iso3 === "PSE")!.properties).toMatchObject({
+      nom: "Palestine",
+      nom_ar: "فلسطين",
+      etudiants: 12,
+      wikidata: "Q219060",
+      wikimedia_commons: "File:Flag of Palestine.svg",
+    });
   });
 
   it("vue pays × année, aide sans regroupements, étudiants nommés", () => {
@@ -151,6 +158,13 @@ describe("calcul", () => {
     expect(resultat.aide.find((a) => a.code_donneur === "KOR")).toMatchObject({ aide_nette_musd: 3.845, aide_brute_musd: 3.9 });
     expect(resultat.etudiants.find((l) => l.code_iso3 === "PSE")).toMatchObject({ pays: "Palestine", estimation: true });
     expect(resultat.rapport).toMatchObject({ nb_pays: 3, nb_pays_avec_drapeau: 3, premier_partenaire: "Italie", annee_commerce: 2024 });
+  });
+
+  it("aperçu : la Corée du Sud toujours 3e, la France jamais dans les 3 premiers (elle suit)", () => {
+    const code = (c: string) => c;
+    expect(ordonnerPourApercu(["ITA", "CHN", "FRA", "ESP", "TUR", "BRA", "KOR", "USA"], code)).toEqual(["ITA", "CHN", "KOR", "FRA", "ESP", "TUR", "BRA", "USA"]);
+    expect(ordonnerPourApercu(["FRA", "ITA", "CHN", "KOR"], code)).toEqual(["ITA", "CHN", "KOR", "FRA"]);
+    expect(ordonnerPourApercu(["ITA", "CHN", "ESP"], code)).toEqual(["ITA", "CHN", "ESP"]);
   });
 
   it("refuse une carte trop pauvre", () => {
