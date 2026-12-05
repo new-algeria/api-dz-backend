@@ -174,8 +174,11 @@ def surfaces_wilayas(chemin: str, masques: Masques) -> np.ndarray:
     return surfaces
 
 
-def arrondi(valeur: float | None, decimales: int) -> float | None:
-    return None if valeur is None else round(valeur, decimales)
+def arrondi(valeur: float | None, decimales: int) -> float | int | None:
+    """Arrondi ; un entier (1871, pas 1871.0) quand aucune décimale n'est demandée."""
+    if valeur is None:
+        return None
+    return int(round(valeur)) if decimales == 0 else round(valeur, decimales)
 
 
 def ecrire(sortie: Path, nom: str, lignes: list[dict]) -> None:

@@ -4,7 +4,7 @@ import { champsEolien, champsSolaire, deWilaya, virgule1, type RapportEolien, ty
 const solaire: RapportSolaire = {
   nb_wilayas: 69,
   national: { production_pv_kwh_kwc_an: 1869, rayonnement_global_kwh_m2_an: 2163, rayonnement_direct_kwh_m2_an: 2141, temperature_moyenne_c: 23.8 },
-  part_gisement_sup_1800_pct: 89.9,
+  part_au_dessus_1800_kwh_pct: 89.9,
   premiere_wilaya: { code_wilaya: "56", wilaya: "Djanet", production_pv_kwh_kwc_an: 1982 },
   derniere_wilaya: { code_wilaya: "18", wilaya: "Jijel", production_pv_kwh_kwc_an: 1494 },
   mois_max: 3,
@@ -14,8 +14,8 @@ const solaire: RapportSolaire = {
 const eolien: RapportEolien = {
   nb_wilayas: 69,
   national: { vitesse_vent_50m_ms: 5.82, vitesse_vent_100m_ms: 7.02, vitesse_vent_150m_ms: 7.94, densite_puissance_100m_w_m2: 354, facteur_capacite_iec2_pct: 36.1 },
-  surface_vent_sup_7ms_km2: 1402204,
-  part_vent_sup_7ms_pct: 60.6,
+  surface_au_dessus_7ms_km2: 1402204,
+  part_au_dessus_7ms_pct: 60.6,
   premiere_wilaya: { code_wilaya: "53", wilaya: "In Salah", vitesse_vent_100m_ms: 7.86 },
   derniere_wilaya: { code_wilaya: "15", wilaya: "Tizi Ouzou", vitesse_vent_100m_ms: 4.34 },
   nb_lignes: {},

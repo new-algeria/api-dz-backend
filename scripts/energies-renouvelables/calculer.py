@@ -86,7 +86,7 @@ def solaire(cache: Path, sortie: Path) -> None:
             ligne[colonne] = arrondi(resultats[couche].moyenne(code), decimales)
         pv = resultats["PVOUT"]
         ligne["production_pv_kwh_kwc_jour"] = arrondi(pv.moyenne(code) / 365, 2) if pv.moyenne(code) else None
-        ligne["part_gisement_sup_1800_pct"] = arrondi(100 * pv.au_dessus[SEUIL_PV][code] / pv.surface[code], 1) if pv.surface[code] else None
+        ligne["part_au_dessus_1800_kwh_pct"] = arrondi(100 * pv.au_dessus[SEUIL_PV][code] / pv.surface[code], 1) if pv.surface[code] else None
         lignes.append(ligne)
     vides = [l["wilaya"] for l in lignes if l["production_pv_kwh_kwc_an"] is None]
     if vides:
@@ -124,7 +124,7 @@ def solaire(cache: Path, sortie: Path) -> None:
         "atlas": "Global Solar Atlas 2.0 (Solargis), moyennes 1994–2018",
         "nb_wilayas": len(lignes),
         "national": national,
-        "part_gisement_sup_1800_pct": round(100 * float(sum(pv.au_dessus[SEUIL_PV][c] for c in codes)) / surface_totale, 1),
+        "part_au_dessus_1800_kwh_pct": round(100 * float(sum(pv.au_dessus[SEUIL_PV][c] for c in codes)) / surface_totale, 1),
         "superficie_km2": round(float(sum(superficies[c] for c in codes))),
         "premiere_wilaya": {k: classement[0][k] for k in ("code_wilaya", "wilaya", "production_pv_kwh_kwc_an")},
         "derniere_wilaya": {k: classement[-1][k] for k in ("code_wilaya", "wilaya", "production_pv_kwh_kwc_an")},
@@ -153,9 +153,9 @@ def eolien(cache: Path, sortie: Path) -> None:
         ligne = ligne_wilaya(code, noms)
         for couche, (colonne, _, _, decimales) in COUCHES_EOLIENNES.items():
             ligne[colonne] = arrondi(resultats[couche].moyenne(code), decimales)
-        ligne["vitesse_vent_100m_10pct_plus_ventes_ms"] = arrondi(vent.moyenne_haute(code, 0.1), 2)
-        ligne["part_vent_sup_7ms_pct"] = arrondi(100 * vent.au_dessus[SEUIL_VENT][code] / vent.surface[code], 1) if vent.surface[code] else None
-        ligne["surface_vent_sup_7ms_km2"] = round(float(vent.au_dessus[SEUIL_VENT][code]))
+        ligne["vitesse_vent_100m_zones_plus_ventees_ms"] = arrondi(vent.moyenne_haute(code, 0.1), 2)
+        ligne["part_au_dessus_7ms_pct"] = arrondi(100 * vent.au_dessus[SEUIL_VENT][code] / vent.surface[code], 1) if vent.surface[code] else None
+        ligne["surface_au_dessus_7ms_km2"] = round(float(vent.au_dessus[SEUIL_VENT][code]))
         lignes.append(ligne)
     vides = [l["wilaya"] for l in lignes if l["vitesse_vent_100m_ms"] is None]
     if vides:
@@ -187,8 +187,8 @@ def eolien(cache: Path, sortie: Path) -> None:
         "atlas": "Global Wind Atlas 4.0 (DTU, données Vortex)",
         "nb_wilayas": len(lignes),
         "national": national,
-        "surface_vent_sup_7ms_km2": round(float(sum(vent.au_dessus[SEUIL_VENT][c] for c in codes))),
-        "part_vent_sup_7ms_pct": round(100 * float(sum(vent.au_dessus[SEUIL_VENT][c] for c in codes)) / surface_totale, 1),
+        "surface_au_dessus_7ms_km2": round(float(sum(vent.au_dessus[SEUIL_VENT][c] for c in codes))),
+        "part_au_dessus_7ms_pct": round(100 * float(sum(vent.au_dessus[SEUIL_VENT][c] for c in codes)) / surface_totale, 1),
         "superficie_km2": round(surface_totale),
         "premiere_wilaya": {k: classement[0][k] for k in ("code_wilaya", "wilaya", "vitesse_vent_100m_ms")},
         "derniere_wilaya": {k: classement[-1][k] for k in ("code_wilaya", "wilaya", "vitesse_vent_100m_ms")},
