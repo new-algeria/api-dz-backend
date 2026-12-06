@@ -43,3 +43,5 @@ scripts/lumieres-nuit/sortie/
 scripts/vegetation/cache/
 scripts/vegetation/sortie/
 __pycache__/
+scripts/communes/cache/
+scripts/communes/sortie/

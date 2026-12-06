@@ -33,6 +33,10 @@ const FICHIERS_PAR_DONNEE: Record<string, string[]> = {
   tourisme: ["lodging", "attractions", "historic", "parks", "thermal-springs"],
 };
 
+/** Données qui décrivent les communes (une ligne par commune) sans être des inventaires de lieux : jamais comptées
+ * (sinon chaque wilaya aurait trois fois son nombre de communes, déjà compté dans le référentiel). */
+export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([DONNEE_POPULATION, "population-communes", "acces-soins-communes"]);
+
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */
 const TAILLE_MAX_LECTURE = 40 * 1024 * 1024;
 /** Lectures en parallèle et durée maximale d'un calcul : au-delà, la réponse est marquée incomplète. */
@@ -384,8 +388,8 @@ async function calculerChiffresWilayas(): Promise<ChiffresWilayas> {
     if (code) noms.set(code, { fr: String(ligne.name_fr ?? ligne.name ?? code), ar: typeof ligne.name_ar === "string" ? ligne.name_ar : null });
   }
 
-  // Décomptes, donnée par donnée (non redistribuables et population exclues).
-  const candidates = donnees.filter((donnee) => !estRestreinte(donnee) && donnee.slug !== DONNEE_POPULATION);
+  // Décomptes, donnée par donnée (non redistribuables, population et données par commune exclues).
+  const candidates = donnees.filter((donnee) => !estRestreinte(donnee) && !DONNEES_NON_COMPTEES.has(donnee.slug));
   const taches = candidates.map((donnee) => async (): Promise<DonneeWilayas | null> => {
     const fichiers = fichiersComptes(donnee.slug, donnee.versions?.fichiers ?? []);
     if (fichiers.length === 0) return null;

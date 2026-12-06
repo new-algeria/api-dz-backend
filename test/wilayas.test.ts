@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeWilaya, compterParWilaya, indexerContours, populationParWilaya, positionDe, rangDe, wilayaDuPoint } from "../src/lib/wilayas.js";
+import { DONNEES_NON_COMPTEES, codeWilaya, compterParWilaya, indexerContours, populationParWilaya, positionDe, rangDe, wilayaDuPoint } from "../src/lib/wilayas.js";
 
 // Deux wilayas carrées côte à côte : 01 sur [0,1]×[0,1], 02 sur [1,2]×[0,1] (avec un trou en [1.4,1.6]²).
 const carre = (x0: number, x1: number) => [[x0, 0], [x1, 0], [x1, 1], [x0, 1], [x0, 0]];
@@ -94,5 +94,11 @@ describe("chiffres par wilaya", () => {
     expect(rangDe(comptes, "03")).toBe(1);
     expect(rangDe(comptes, "01")).toBe(3);
     expect(rangDe(comptes, "05")).toBe(5);
+  });
+});
+
+describe("données non comptées", () => {
+  it("écarte la population et les données par commune", () => {
+    expect([...DONNEES_NON_COMPTEES]).toEqual(["population-wilayas", "population-communes", "acces-soins-communes"]);
   });
 });
