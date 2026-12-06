@@ -65,7 +65,43 @@ DOSSIER = Path(__file__).resolve().parent
 
 
 def jeton() -> str | None:
-    return (os.environ.get("EARTHDATA_TOKEN") or "").strip() or None
+    """Jeton Earthdata, sans espaces ni préfixe « Bearer » copié par erreur avec lui."""
+    valeur = (os.environ.get("EARTHDATA_TOKEN") or "").strip().strip('"').strip("'").strip()
+    valeur = re.sub(r"^bearer\s+", "", valeur, flags=re.I).strip()
+    return valeur or None
+
+
+AIDE_JETON = """Le LAADS refuse le jeton EARTHDATA_TOKEN ({cause}). À vérifier, dans l'ordre :
+  1. Le secret contient seulement le jeton (une longue chaîne « eyJ… »), sans « Bearer », sans guillemets,
+     ni identifiant ni mot de passe.
+  2. Le jeton vient de https://urs.earthdata.nasa.gov → « Generate Token » et n'a pas expiré (60 jours au plus).
+  3. Le compte Earthdata a déjà ouvert une session sur https://ladsweb.modaps.eosdis.nasa.gov (bouton « Login ») :
+     cela autorise l'application LAADS pour ce compte ; sans cela, le LAADS renvoie vers la page de connexion.
+Après correction, remplacer le secret GitHub EARTHDATA_TOKEN et relancer."""
+
+
+class SansRedirection(urllib.request.HTTPRedirectHandler):
+    """Avec le jeton, une redirection mène toujours vers la connexion Earthdata : on s'arrête là."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OUVREUR_JETON = urllib.request.build_opener(SansRedirection)
+
+
+def ouvrir_avec_jeton(url: str, plage: str | None = None):
+    demande = requete(url, avec_jeton=True)
+    if plage:
+        demande.add_header("Range", plage)
+    try:
+        return OUVREUR_JETON.open(demande, timeout=600)
+    except urllib.error.HTTPError as erreur:
+        if erreur.code in (301, 302, 303, 307, 308, 401, 403):
+            destination = erreur.headers.get("Location", "")
+            cause = f"HTTP {erreur.code}" + (f" vers {destination.split('?')[0]}" if destination else "")
+            sys.exit(AIDE_JETON.format(cause=cause))
+        raise
 
 
 def requete(url: str, avec_jeton: bool = False) -> urllib.request.Request:
@@ -82,10 +118,11 @@ def telecharger(url: str, destination: Path, avec_jeton: bool = False) -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporaire = destination.with_suffix(destination.suffix + ".part")
     print(f"Téléchargement de {url}")
-    with urllib.request.urlopen(requete(url, avec_jeton), timeout=600) as reponse:
+    ouverture = ouvrir_avec_jeton(url) if avec_jeton else urllib.request.urlopen(requete(url), timeout=600)
+    with ouverture as reponse:
         type_ = reponse.headers.get("Content-Type", "")
         if avec_jeton and "html" in type_:
-            sys.exit("Le LAADS a renvoyé une page HTML (connexion Earthdata) : jeton EARTHDATA_TOKEN absent, expiré ou refusé.")
+            sys.exit(AIDE_JETON.format(cause="page HTML de connexion reçue"))
         with open(temporaire, "wb") as fichier:
             while bloc := reponse.read(1 << 20):
                 fichier.write(bloc)
@@ -108,6 +145,19 @@ def fichiers_annee(annee: int) -> dict[tuple[int, int], str]:
             if cle in TUILES:
                 noms[cle] = element["name"]
     return noms
+
+
+def verifier_jeton(annee: int) -> None:
+    """Lit les premiers octets d'une tuile avant tout gros téléchargement : un jeton refusé s'arrête tout de suite."""
+    noms = fichiers_annee(annee)
+    if not noms:
+        return
+    nom = noms[sorted(noms)[0]]
+    with ouvrir_avec_jeton(f"{URL_LAADS}/{annee}/001/{nom}", plage="bytes=0-7") as reponse:
+        debut = reponse.read(8)
+    if not debut.startswith(b"\x89HDF"):
+        sys.exit(AIDE_JETON.format(cause="le fichier reçu n'est pas un HDF5"))
+    print("Jeton Earthdata accepté par le LAADS.")
 
 
 def annees_disponibles() -> list[int]:
@@ -250,6 +300,7 @@ def main() -> None:
     if not disponibles:
         sys.exit("Aucune année disponible dans l'intervalle demandé.")
     print(f"Années : {disponibles[0]}–{disponibles[-1]}")
+    verifier_jeton(disponibles[0])
 
     entites, noms = charger_wilayas(options.cache)
     population = charger_population(options.cache)
