@@ -117,3 +117,35 @@ class TestJeton(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReseau(unittest.TestCase):
+    def test_nouvel_essai_apres_un_delai_depasse(self):
+        from unittest import mock
+
+        appels = []
+
+        def faux_urlopen(demande, timeout):
+            appels.append(timeout)
+            if len(appels) < 3:
+                raise calculer.urllib.error.URLError(TimeoutError("timed out"))
+            return "réponse"
+
+        with mock.patch.object(calculer.urllib.request, "urlopen", faux_urlopen), mock.patch.object(calculer.time, "sleep"):
+            self.assertEqual(calculer.ouvrir("https://exemple.test/"), "réponse")
+        self.assertEqual(len(appels), 3)
+
+    def test_annees_chirps_du_cache_si_serveur_injoignable(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as dossier:
+            cache = Path(dossier)
+            (cache / "chirps").mkdir()
+            for annee in (1991, 1992, 2025):
+                (cache / "chirps" / f"{annee}.npz").write_bytes(b"x")
+            panne = calculer.urllib.error.URLError(TimeoutError("timed out"))
+            with mock.patch.object(calculer, "ouvrir", side_effect=panne):
+                self.assertEqual(calculer.annees_chirps(cache), [1991, 1992, 2025])
+            with tempfile.TemporaryDirectory() as vide, mock.patch.object(calculer, "ouvrir", side_effect=panne):
+                with self.assertRaises(calculer.urllib.error.URLError):
+                    calculer.annees_chirps(Path(vide))
