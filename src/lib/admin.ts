@@ -296,6 +296,25 @@ function compterEvenementsICS(texte: string): number {
   return lignes.match(/^BEGIN:VEVENT\s*$/gim)?.length ?? 0;
 }
 
+/**
+ * Une publication interrompue (504 de Vercel pendant l'enregistrement, par exemple) peut laisser une version qui n'est
+ * jamais devenue courante. Elle porte le numéro que la publication suivante va reprendre : sans ménage, celle-ci
+ * échouerait toujours sur un conflit (23505). On retire donc, avant d'insérer, la version de même numéro si elle
+ * n'est pas la version courante. Les objets R2 restent (ils peuvent être partagés avec d'autres versions).
+ */
+async function retirerVersionsOrphelines(datasetId: string, numero: string, versionCouranteId: string | null | undefined) {
+  const { data: orphelines, error } = await supabaseAdmin().from("versions").select("id").eq("dataset_id", datasetId).eq("numero", numero);
+  if (error) throw erreurBase(error);
+  for (const { id } of orphelines ?? []) {
+    if (id === versionCouranteId) continue;
+    console.warn(`Version orpheline ${numero} retirée (donnée ${datasetId}, version ${id}).`);
+    const { error: erreurFichiers } = await supabaseAdmin().from("fichiers").delete().eq("version_id", id);
+    if (erreurFichiers) throw erreurBase(erreurFichiers);
+    const { error: erreurVersion } = await supabaseAdmin().from("versions").delete().eq("id", id);
+    if (erreurVersion) throw erreurBase(erreurVersion);
+  }
+}
+
 export interface FichierVersion {
   cle: string;
   nom: string;
@@ -324,7 +343,7 @@ export async function publierVersion(
 
   const { data: courante } = await supabaseAdmin()
     .from("datasets")
-    .select("versions!datasets_version_courante_fk ( numero, nb_lignes, colonnes, apercu )")
+    .select("version_courante_id, versions!datasets_version_courante_fk ( numero, nb_lignes, colonnes, apercu )")
     .eq("id", donnee.id)
     .maybeSingle();
   const versionCourante = courante?.versions as { numero?: string; nb_lignes?: number; colonnes?: unknown[]; apercu?: unknown } | null | undefined;
@@ -393,6 +412,7 @@ export async function publierVersion(
     : analyses.find((analyse) => analyse.fichier.principal)!.description!;
 
   const numero = entree.numero ?? versionSuivante(versionCourante?.numero, complement);
+  await retirerVersionsOrphelines(donnee.id, numero, (courante as { version_courante_id?: string | null } | null)?.version_courante_id);
 
   const { data: version, error } = await supabaseAdmin()
     .from("versions")
