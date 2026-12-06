@@ -5,8 +5,15 @@ name: Synchro mer
 on:
   push:
     branches: [relecture/mer]
+  # Contrôle des PR seulement quand le robot change : chaque contrôle interroge ERDDAP, qui met sur liste noire
+  # les adresses trop insistantes.
   pull_request:
     branches: [main]
+    paths:
+      - "scripts/mer/**"
+      - "scripts/commun/**"
+      - "scripts/osm/nettoyage.ts"
+      - ".github/workflows/mer-sync.yml"
   schedule:
     - cron: "17 6 * * 3"
   workflow_dispatch:
@@ -34,6 +41,7 @@ jobs:
     timeout-minutes: 60
     env:
       API_URL: ${{ secrets.API_URL }}
+      ERDDAP_URL: ${{ vars.ERDDAP_URL }}
       SYNCHRO_ESSAI: "true"
     steps:
       - uses: actions/checkout@v4
@@ -56,8 +64,8 @@ jobs:
           python -m pip install --disable-pip-version-check actionlint-py
           actionlint .github/workflows/mer-sync.yml
 
-      - name: Années passées d'OISST (cache)
-        uses: actions/cache@v4
+      - name: Années passées d'OISST (lecture du cache)
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/mer/cache
           key: oisst-${{ github.run_id }}
@@ -69,6 +77,13 @@ jobs:
           npx tsx scripts/mer/calculer.ts \
             --cache "$RUNNER_TEMP/mer/cache" \
             --sortie "$RUNNER_TEMP/mer/sortie"
+
+      - name: Années passées d'OISST (enregistrement du cache, même après un échec)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/mer/cache
+          key: oisst-${{ github.run_id }}
 
       - name: Vérifier la publication sans écrire
         run: npx tsx scripts/mer/publier.ts --essai --sortie "$RUNNER_TEMP/mer/sortie"
@@ -88,6 +103,7 @@ jobs:
     timeout-minutes: 60
     env:
       API_URL: ${{ secrets.API_URL }}
+      ERDDAP_URL: ${{ vars.ERDDAP_URL }}
       CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
       SYNCHRO_ESSAI: ${{ inputs.essai }}
       SYNCHRO_FORCER: ${{ inputs.forcer }}
@@ -108,9 +124,9 @@ jobs:
         id: echeance
         run: npx tsx scripts/mer/publier.ts --verifier
 
-      - name: Années passées d'OISST (cache)
+      - name: Années passées d'OISST (lecture du cache)
         if: steps.echeance.outputs.a_faire == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/mer/cache
           key: oisst-${{ github.run_id }}
@@ -123,6 +139,13 @@ jobs:
           npx tsx scripts/mer/calculer.ts \
             --cache "$RUNNER_TEMP/mer/cache" \
             --sortie "$RUNNER_TEMP/mer/sortie"
+
+      - name: Années passées d'OISST (enregistrement du cache, même après un échec)
+        if: always() && steps.echeance.outputs.a_faire == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/mer/cache
+          key: oisst-${{ github.run_id }}
 
       - name: Publier et rapporter
         if: steps.echeance.outputs.a_faire == 'true'

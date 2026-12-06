@@ -1,6 +1,7 @@
 /**
  * Température de la mer au large des 14 wilayas côtières (NOAA OISST v2.1, domaine public), depuis 1982.
- * Une requête ERDDAP par année (≈ 8 Mo de CSV, sans clé) ; les années passées sont gardées dans --cache.
+ * Une requête ERDDAP par année (≈ 8 Mo de CSV, sans clé), **une seule à la fois** (règle d'ERDDAP : plusieurs requêtes
+ * simultanées mènent à la liste noire) ; les années passées sont gardées dans --cache.
  *
  *   npx tsx scripts/mer/calculer.ts [--sortie DOSSIER] [--cache DOSSIER] [--derniere-annee AAAA]
  */
@@ -12,6 +13,7 @@ import { preparerWilayas, type Wilaya } from "../osm/nettoyage.js";
 import {
   arrondi,
   climatologie,
+  estListeNoire,
   lignesNationales,
   lireCsvErddap,
   moyenneZone,
@@ -33,6 +35,18 @@ const sortie = valeurDe("--sortie") ?? join(import.meta.dirname, "sortie");
 const cache = valeurDe("--cache") ?? join(import.meta.dirname, "cache");
 const derniere = Number(valeurDe("--derniere-annee") ?? new Date().getUTCFullYear() - 1);
 
+class ListeNoire extends Error {
+  constructor(annee: number) {
+    super(
+      `ERDDAP refuse cette adresse IP (liste noire) dès ${annee}. Relancer l'action plus tard (autre runner, autre adresse) ; ` +
+        "les années déjà lues restent dans le cache. Sinon, renseigner la variable ERDDAP_URL avec un autre serveur ERDDAP qui publie ncdcOisst21Agg_LonPM180."
+    );
+  }
+}
+
+/** Petite pause entre deux requêtes, par politesse envers le serveur. */
+const pause = () => new Promise((r) => setTimeout(r, 1500));
+
 async function texteAnnee(annee: number): Promise<string> {
   const fichier = join(cache, `oisst-${annee}.csv`);
   // L'année écoulée peut encore être révisée (données provisoires) : on ne la garde pas en cache.
@@ -46,12 +60,17 @@ async function texteAnnee(annee: number): Promise<string> {
   for (let essai = 1; ; essai++) {
     try {
       const reponse = await fetch(urlAnnee(annee), { headers: { "User-Agent": AGENT } });
-      if (!reponse.ok) throw new Error(`ERDDAP ${reponse.status} pour ${annee} : ${(await reponse.text()).slice(0, 200)}`);
+      if (!reponse.ok) {
+        const texte = await reponse.text();
+        if (estListeNoire(reponse.status, texte)) throw new ListeNoire(annee);
+        throw new Error(`ERDDAP ${reponse.status} pour ${annee} : ${texte.slice(0, 200)}`);
+      }
       const texte = await reponse.text();
       if (annee < derniere) await writeFile(fichier, texte);
+      await pause();
       return texte;
     } catch (erreur) {
-      if (essai >= 5) throw erreur;
+      if (erreur instanceof ListeNoire || essai >= 5) throw erreur;
       console.warn(`Nouvel essai ${annee} (${essai}) : ${(erreur as Error).message}`);
       await new Promise((r) => setTimeout(r, 10000 * essai));
     }
@@ -70,17 +89,10 @@ const wilayas = preparerWilayas(JSON.parse(texteContours), JSON.parse(texteNoms)
 let rattachement: Map<string, Wilaya> | null = null;
 const zones = new Map<string, string[]>(); // code wilaya → mailles
 const series = new Map<string, Serie>(); // code wilaya (ou "DZ") → série quotidienne
-// ERDDAP met ≈ 20 s à préparer chaque année : 4 requêtes à la fois, lues dans l'ordre.
+// Une requête à la fois (≈ 20 s chacune côté serveur : ≈ 15 minutes au premier passage, puis une seule année).
 const annees = Array.from({ length: derniere - PREMIERE_ANNEE + 1 }, (_, i) => PREMIERE_ANNEE + i);
-const textes = new Map<number, Promise<string>>();
-const lancer = (i: number) => {
-  if (i < annees.length && !textes.has(annees[i])) textes.set(annees[i], texteAnnee(annees[i]));
-};
-for (let i = 0; i < 4; i++) lancer(i);
-for (const [i, annee] of annees.entries()) {
-  const texte = await textes.get(annee)!;
-  textes.delete(annee);
-  lancer(i + 4);
+for (const annee of annees) {
+  const texte = await texteAnnee(annee);
   const donnees = lireCsvErddap(annee, texte);
   if (!rattachement) {
     const mer = [...donnees.mailles].filter(([, s]) => s.some(Number.isFinite)).map(([cle]) => cle);
