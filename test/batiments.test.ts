@@ -39,7 +39,7 @@ describe("bâtiments par commune", () => {
   it("rédige la fiche avec les vrais chiffres et les mises en garde", () => {
     const c = champs(rapport);
     expect(c.licence_code).toBe("ODbL-1.0");
-    expect(c.readme).toContain("**8,4 millions bâtiments**");
+    expect(c.readme).toContain("**8,4 millions de bâtiments**");
     expect(c.readme).toContain("Alger (484 503) et Tizi Ouzou (421 675)");
     expect(c.readme).toContain("El Mouradia (Alger, 1 665 bâtiments au km²)");
     expect(c.readme).toContain("pas un logement");
@@ -54,6 +54,6 @@ describe("bâtiments par commune", () => {
     expect(() => controler({ ...rapport, batiments: 900_000 })).toThrow(/invraisemblable/);
     expect(() => controler({ ...rapport, communes_sans_batiment: 400 })).toThrow(/sans bâtiment/);
     expect(() => controler({ ...rapport, nb_wilayas: 68 })).toThrow(/Wilayas/);
-    expect(() => controler({ ...rapport, hors_communes: 500_000 })).toThrow(/hors des communes/);
+    expect(() => controler({ ...rapport, hors_communes: 4_500_000 })).not.toThrow(); // pays voisins du cadre
   });
 });

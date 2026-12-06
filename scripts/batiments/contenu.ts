@@ -32,6 +32,8 @@ export interface RapportBatiments {
   detections_toutes_confiances: number;
   surface_batiments_km2: number;
   surface_moyenne_m2: number | null;
+  /** Bâtiments du cadre rectangulaire autour de l'Algérie qui ne tombent dans aucune commune : surtout ceux des pays
+   * voisins, jamais publiés. */
   hors_communes: number;
   communes_sans_batiment: number;
   annee_population: number | null;
@@ -51,6 +53,9 @@ export function grandNombre(n: number): string {
   return nombre(n);
 }
 
+/** « 10,9 millions de bâtiments », « 484 503 bâtiments ». */
+export const batiments = (n: number) => `${grandNombre(n)}${n >= 1_000_000 ? " de" : ""} bâtiments`;
+
 export function champs(r: RapportBatiments) {
   const wilayas = liste(r.premieres_wilayas.slice(0, 3).map((w) => `${w.wilaya} (${grandNombre(w.batiments)})`));
   const denses = liste(r.communes_les_plus_denses.slice(0, 3).map((c) => `${c.nom} (${c.wilaya}, ${nombre(c.batiments_par_km2)} bâtiments au km²)`));
@@ -61,7 +66,7 @@ export function champs(r: RapportBatiments) {
     : "";
   const readme = `## Les bâtiments de chaque commune, vus du ciel
 
-**${grandNombre(r.batiments)} bâtiments** ont été détectés sur les images satellite dans les ${nombre(r.nb_communes)} communes de l'Algérie, pour une emprise au sol de **${nombre(r.surface_batiments_km2)} km²**${r.surface_moyenne_m2 ? ` (${nombre(r.surface_moyenne_m2)} m² par bâtiment en moyenne)` : ""}.
+**${batiments(r.batiments)}** ont été détectés sur les images satellite dans les ${nombre(r.nb_communes)} communes de l'Algérie, pour une emprise au sol de **${nombre(r.surface_batiments_km2)} km²**${r.surface_moyenne_m2 ? ` (${nombre(r.surface_moyenne_m2)} m² par bâtiment en moyenne)` : ""}.
 Les wilayas qui en comptent le plus : ${wilayas}. Les communes les plus denses : ${denses}. Les communes qui en comptent le plus : ${communes}.
 Par taille au sol : ${tailles}.
 
@@ -79,7 +84,8 @@ Google Research a détecté par apprentissage automatique le contour de chaque b
 - Un **bâtiment n'est pas un logement** : un immeuble de 40 appartements compte pour un, comme une villa ou un hangar.
 - L'emprise est la **surface au sol** vue du ciel : elle ne dit rien de la hauteur ni du nombre d'étages.
 - La date des images varie d'un endroit à l'autre ; elles vont jusqu'en 2023.
-- Près des limites de commune, un bâtiment peut être rangé dans la commune voisine (grille de 200 m). ${nombre(r.hors_communes)} bâtiments tombent hors des contours (côtes, frontières) et ne sont rangés dans aucune commune.
+- Près des limites de commune, un bâtiment peut être rangé dans la commune voisine (grille de 200 m).
+- Les communes très étendues du Sud (Tindouf, Tamanrasset…) arrivent en tête du nombre de bâtiments par leur taille ; à Tindouf, les camps de réfugiés sahraouis sont compris. Pour comparer les communes, préférer la densité.
 - ${nombre(r.communes_sans_batiment)} communes n'ont aucun bâtiment détecté avec ce seuil de confiance.
 
 ### Sources et licences
@@ -94,7 +100,7 @@ ${r.annee_population ? "- Population : WorldPop, université de Southampton, CC 
       ar: "مباني كل بلدية كما تُرى من السماء",
     },
     description: {
-      fr: `${grandNombre(r.batiments)} bâtiments détectés sur les images satellite (Google Open Buildings) et comptés dans les ${nombre(r.nb_communes)} communes et les ${r.nb_wilayas} wilayas d'Algérie : nombre, emprise au sol, densité et taille des bâtiments, sur une carte.`,
+      fr: `${batiments(r.batiments)} détectés sur les images satellite (Google Open Buildings) et comptés dans les ${nombre(r.nb_communes)} communes et les ${r.nb_wilayas} wilayas d'Algérie : nombre, emprise au sol, densité et taille des bâtiments, sur une carte.`,
       en: `${number(r.batiments)} buildings detected on satellite imagery (Google Open Buildings) and counted in Algeria's ${number(r.nb_communes)} municipalities and ${r.nb_wilayas} wilayas: number, footprint, density and size of buildings, on a map.`,
       ar: `${r.batiments} مبنى مرصود على صور الأقمار الصناعية (Google Open Buildings) ومحسوب في بلديات الجزائر الـ${r.nb_communes} وولاياتها الـ${r.nb_wilayas}: العدد والمساحة المبنية والكثافة وحجم المباني، على خريطة.`,
     },
@@ -119,13 +125,12 @@ ${r.annee_population ? "- Population : WorldPop, université de Southampton, CC 
 }
 
 export const resume = (r: RapportBatiments) =>
-  `${grandNombre(r.batiments)} bâtiments dans ${nombre(r.nb_communes)} communes, ${nombre(r.surface_batiments_km2)} km² bâtis`;
+  `${batiments(r.batiments)} dans ${nombre(r.nb_communes)} communes, ${nombre(r.surface_batiments_km2)} km² bâtis`;
 
 export function controler(r: RapportBatiments) {
   if (r.nb_communes < 1500 || r.nb_lignes["batiments-communes"] !== r.nb_communes) throw new Error(`Nombre de communes inattendu : ${r.nb_communes}.`);
   if (r.nb_wilayas !== 69 || r.nb_lignes["batiments-wilayas"] !== 69) throw new Error(`Wilayas manquantes : ${r.nb_wilayas}.`);
   if (r.batiments < 3_000_000 || r.batiments > 30_000_000) throw new Error(`Nombre de bâtiments invraisemblable : ${r.batiments} (tuile manquante ?).`);
-  if (r.hors_communes > r.batiments * 0.02) throw new Error(`Trop de bâtiments hors des communes : ${r.hors_communes}.`);
   const moyenne = r.surface_moyenne_m2 ?? 0;
   if (moyenne < 40 || moyenne > 400) throw new Error(`Surface moyenne invraisemblable : ${moyenne} m².`);
   if (r.communes_sans_batiment > r.nb_communes * 0.1) throw new Error(`Trop de communes sans bâtiment : ${r.communes_sans_batiment} (tuile manquante ?).`);

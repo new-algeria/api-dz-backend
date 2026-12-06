@@ -227,7 +227,7 @@ def publier(communes: Communes, cumuls: Cumuls, population: dict[str, float], an
         "detections_toutes_confiances": int(cumuls.toutes[1:].sum()),
         "surface_batiments_km2": arrondi(surface_tot / 1e6, 1),
         "surface_moyenne_m2": arrondi(surface_tot / total, 0) if total else None,
-        "hors_communes": int(cumuls.nombre[0]),
+        "hors_communes": int(cumuls.nombre[0]),  # cadre rectangulaire : surtout les pays voisins
         "communes_sans_batiment": int((cumuls.nombre[1:] == 0).sum()),
         "annee_population": annee_pop,
         "communes_avec_population": sum(1 for l in tableau if l["batiments_pour_1000_hab"] is not None),
