@@ -7,7 +7,7 @@ côtières depuis 1982, avec l'écart à la normale 1991–2020 et les vagues de
   (`ncdcOisst21Agg_LonPM180`), sans clé. **Une seule requête à la fois** (sinon ERDDAP met l'adresse sur liste noire ;
   sur un 403 « blacklist », le robot s'arrête : relancer plus tard, ou renseigner la variable de dépôt `ERDDAP_URL`
   avec un autre serveur ERDDAP qui publie ce jeu). Une requête CSV par année sur le cadre 35–37,75° N, −2–8,625° E
-  (≈ 8 Mo, ≈ 20 s de préparation côté serveur, 4 années à la fois). Les années passées sont gardées dans `--cache`
+  (≈ 8 Mo, ≈ 20 s de préparation côté serveur). Les années passées sont gardées dans `--cache`
   (cache d'Actions) ; l'année écoulée est toujours relue (données provisoires).
 - **Licence** : domaine public (gouvernement des États-Unis), citation demandée (Huang et al., 2021). Nouvelle source
   data-dz `noaa-oisst`, licence `PDM-1.0`, catégorie `environnement`.
