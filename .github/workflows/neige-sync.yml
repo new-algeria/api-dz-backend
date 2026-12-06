@@ -1,0 +1,108 @@
+# Synchronisation « La neige sur les montagnes de l'Algérie » (NASA MODIS MOD10CM, NSIDC) → data-dz
+# (scripts/teledetection, calcul neige).
+# Passe chaque semaine, mais ne travaille qu'à l'échéance réglée dans l'administration du site (/admin/sync, ligne
+# « neige » : 30 jours par défaut). Le premier passage télécharge tous les mois depuis février 2000 (quelques Mo
+# chacun) ; le cadre de l'Algérie de chaque mois est gardé dans le cache de GitHub Actions, si bien que les passages
+# suivants ne téléchargent que les nouveaux mois.
+#
+# Secrets du dépôt : API_URL, CLE_SYNCHRO, EARTHDATA_TOKEN (jeton NASA Earthdata, le même que pour les lumières de la
+# nuit et la végétation ; il expire : le renouveler avant de relancer). Le compte Earthdata doit avoir autorisé le
+# NSIDC (télécharger une fois un fichier depuis https://nsidc.org/data/mod10cm en étant connecté).
+name: Synchro neige
+
+on:
+  schedule:
+    - cron: "11 5 * * 3"
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : tout calculer et rapporter, ne rien publier"
+        type: boolean
+        default: true
+      forcer:
+        description: "Forcer : ignorer l'échéance"
+        type: boolean
+        default: false
+
+concurrency:
+  group: neige-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  synchro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
+      SYNCHRO_ESSAI: ${{ inputs.essai }}
+      SYNCHRO_FORCER: ${{ inputs.forcer }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Début de l'exécution
+        run: echo "SYNCHRO_DEBUT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Échéance
+        id: echeance
+        run: npx tsx scripts/teledetection/publier.ts neige --verifier
+
+      - uses: actions/setup-python@v5
+        if: steps.echeance.outputs.a_faire == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/teledetection/requirements.txt
+
+      - name: Reprendre les mois déjà lus
+        if: steps.echeance.outputs.a_faire == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/neige/cache/mois
+          key: neige-v1-${{ github.run_id }}
+          restore-keys: neige-v1-
+
+      - name: Calculer
+        id: calcul
+        if: steps.echeance.outputs.a_faire == 'true'
+        env:
+          EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+        run: |
+          pip install -q -r scripts/teledetection/requirements.txt
+          python -m unittest discover -s scripts/teledetection
+          python scripts/teledetection/neige.py --cache "$RUNNER_TEMP/neige/cache" --sortie "$RUNNER_TEMP/neige/sortie"
+
+      # Même après un échec (serveur de la NASA lent, jeton expiré…), les mois déjà téléchargés sont gardés.
+      - name: Garder les mois lus
+        if: always() && steps.echeance.outputs.a_faire == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/neige/cache/mois
+          key: neige-v1-${{ github.run_id }}
+
+      - name: Publier et rapporter
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/teledetection/publier.ts neige --sortie "$RUNNER_TEMP/neige/sortie"
+
+      - name: Conserver les fichiers calculés
+        if: always() && steps.calcul.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: neige-sortie
+          path: ${{ runner.temp }}/neige/sortie/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Rapporter l'échec
+        if: failure() && steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/teledetection/publier.ts neige --echec "Échec de la GitHub Action (étape « ${{ steps.calcul.outcome == 'failure' && 'Calculer' || 'Publier' }} »), voir ses journaux (jeton EARTHDATA_TOKEN expiré ?)."

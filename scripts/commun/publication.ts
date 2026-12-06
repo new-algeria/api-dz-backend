@@ -142,4 +142,4 @@ export function enCsv(lignes: Record<string, unknown>[]): string {
 }
 
 /** Nombre au format français, espaces simples (« 47 435 002 »). */
-export const nombre = (n: number, decimales = 0) => n.toLocaleString("fr-FR", { maximumFractionDigits: decimales }).replace(/[  ]/g, " ");
+export const nombre = (n: number, decimales = 0) => n.toLocaleString("fr-FR", { maximumFractionDigits: decimales }).replace(/[\u202f\u00a0]/g, " ");
