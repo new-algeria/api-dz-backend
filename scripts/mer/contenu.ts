@@ -16,7 +16,11 @@ export const NORMALE = { debut: 1991, fin: 2020 };
 export const DISTANCE_MAX_KM = 60;
 /** Cadre demandé à ERDDAP : de la frontière marocaine (−2,2°) à la frontière tunisienne (8,6°). */
 export const CADRE = { sud: 35.0, nord: 37.75, ouest: -2.0, est: 8.625 };
-export const ERDDAP = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180";
+/** Serveur ERDDAP (remplaçable par la variable ERDDAP_URL, par exemple un miroir, si celui-ci refuse le runner). */
+export const ERDDAP = (process.env.ERDDAP_URL?.trim() || "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180").replace(/\/+$/, "");
+
+/** ERDDAP met sur liste noire les adresses qui envoient plusieurs requêtes à la fois : inutile d'insister. */
+export const estListeNoire = (statut: number, texte: string) => statut === 403 && /blacklist/i.test(texte);
 
 export const urlAnnee = (annee: number) =>
   `${ERDDAP}.csv?sst%5B(${annee}-01-01T12:00:00Z):1:(${annee}-12-31T12:00:00Z)%5D%5B(0.0)%5D%5B(${CADRE.sud}):1:(${CADRE.nord})%5D%5B(${CADRE.ouest}):1:(${CADRE.est})%5D`;
