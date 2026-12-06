@@ -9,7 +9,7 @@ import {
   type RapportPopulation,
 } from "../scripts/communes/contenu.js";
 
-// Accès aux soins : extrait du vrai rapport (décembre 2026) ; population : valeurs d'essai.
+// Extraits des vrais rapports (décembre 2026).
 const acces: RapportAccesSoins = {
   annee_etablissements: 2019,
   annee_population: 2020,
@@ -52,19 +52,20 @@ const population: RapportPopulation = {
   derniere_annee_estimee: 2025,
   nb_communes: 1541,
   nb_codes_postaux: 1540,
-  population_reference: 47000000,
-  part_hors_communes_pct: 0.12,
-  surface_totale_km2: 2380000,
-  communes_plus_100000: 80,
-  communes_moins_5000: 200,
-  mediane_population: 15000,
+  population_reference: 47112172,
+  part_hors_communes_pct: 0.041,
+  surface_totale_km2: 2313976,
+  communes_plus_100000: 81,
+  communes_moins_5000: 116,
+  mediane_population: 16697,
   plus_peuplees: [
-    { commune: "Oran", wilaya: "Oran", population_2025: 800000 },
-    { commune: "Constantine", wilaya: "Constantine", population_2025: 500000 },
+    { commune: "Oran", wilaya: "Oran", population_2025: 814444 },
+    { commune: "Constantine", wilaya: "Constantine", population_2025: 615986 },
+    { commune: "Batna", wilaya: "Batna", population_2025: 401474 },
   ],
-  moins_peuplees: [{ commune: "Commune A", wilaya: "Wilaya A", population_2025: 500 }],
-  plus_denses: [{ commune: "Bab El Oued", wilaya: "Alger", densite_hab_km2: 50000 }],
-  plus_forte_croissance: [{ commune: "Commune B", wilaya: "Wilaya B", evolution_2015_2025_pct: 60.5, population_2025: 30000 }],
+  moins_peuplees: [{ commune: "Souhane", wilaya: "Blida", population_2025: 375 }],
+  plus_denses: [{ commune: "Bab El Oued", wilaya: "Alger", densite_hab_km2: 67340.1 }],
+  plus_forte_croissance: [{ commune: "Mohamed Belouzdad", wilaya: "Alger", evolution_2015_2025_pct: 20.5, population_2025: 49620 }],
   nb_lignes: { "population-communes": 1541, "population-communes-tableau": 1541, "population-communes-annuelle": 24656, "population-communes-nationale": 48 },
 };
 
@@ -105,10 +106,12 @@ describe("population par commune", () => {
   it("présente les communes, les codes postaux et les projections", () => {
     expect(champs.titre.fr).toContain("code postal");
     expect(champs.readme).toContain("1 540 communes sur 1 541");
-    expect(champs.readme).toContain("Oran (Oran, 800 000 hab.)");
-    expect(champs.readme).toContain("Bab El Oued (Alger, 50 000 hab./km²)");
-    expect(champs.readme).toContain("+60,5 %");
+    expect(champs.readme).toContain("Oran (Oran, 814 444 hab.)");
+    expect(champs.readme).toContain("Bab El Oued (Alger, 67 340 hab./km²)");
+    expect(champs.readme).toContain("tendance nationale du modèle");
+    expect(champs.readme).not.toContain("Plus forte croissance");
     expect(champs.readme).toContain("**projections**");
+    expect(champs.readme).toContain("2 313 976 km² au total");
     expect(champs.readme).toContain("Données : GeoAlgeria par Yasser's studio");
     expect(champs.mots_cles).toContain("code postal");
     expect(champs.infos_source).toMatchObject({ nb_enregistrements: 1541, derniere_annee_projetee: 2030 });

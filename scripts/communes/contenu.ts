@@ -52,18 +52,15 @@ export interface RapportPopulation {
 export function champsPopulation(r: RapportPopulation) {
   const a = r.annee_reference;
   const cle = `population_${a}`;
-  const evo = `evolution_${r.premiere_annee}_${a}_pct`;
   const avec = (c: Commune & Record<string, number | string>, valeur: string) => `${c.commune} (${c.wilaya}, ${valeur})`;
   const peuplees = liste(r.plus_peuplees.slice(0, 5).map((c) => avec(c, `${nombre(Number(c[cle]))} hab.`)));
   const denses = liste(r.plus_denses.slice(0, 3).map((c) => avec(c, `${nombre(c.densite_hab_km2)} hab./km²`)));
-  const croissance = liste(r.plus_forte_croissance.slice(0, 3).map((c) => avec(c, `+${nombre(Number(c[evo]), 1)} %`)));
   const readme = `## Population et code postal de chaque commune
 
 Les **${nombre(r.nb_communes)} communes** de l'Algérie avec, pour chacune, sa population estimée de ${r.premiere_annee} à ${r.derniere_annee}, sa surface, sa densité, sa daïra, sa wilaya et son **code postal** (${nombre(r.nb_codes_postaux)} communes sur ${nombre(r.nb_communes)}).
 
 En ${a}, la moitié des communes compte moins de ${nombre(r.mediane_population)} habitants. ${r.communes_plus_100000} communes dépassent 100 000 habitants et ${r.communes_moins_5000} en comptent moins de 5 000.
 Les plus peuplées : ${peuplees}. Les plus denses : ${denses}.
-Plus forte croissance depuis ${r.premiere_annee} (communes de plus de 20 000 habitants) : ${croissance}.
 
 ### Fichiers
 - \`population-communes\` (principal, GeoJSON) : contour de chaque commune avec sa population en ${r.premiere_annee}, ${a} et ${r.derniere_annee}, son évolution, sa surface, sa densité, son rang national, sa daïra, sa wilaya et son code postal.
@@ -72,11 +69,12 @@ Plus forte croissance depuis ${r.premiere_annee} (communes de plus de 20 000 hab
 - \`population-communes-nationale\` : pour tout le pays, population totale, nombre de communes de plus de 100 000 et de moins de 5 000 habitants, chaque année.
 
 ### Méthode
-Les grilles WorldPop (cellules de 100 m, population répartie sur les zones bâties) sont additionnées à l'intérieur du contour de chaque commune. ${MENTION_GEOALGERIA} Surfaces calculées sur la sphère terrestre à partir des contours. ${r.part_hors_communes_pct != null ? `${nombre(r.part_hors_communes_pct, 2)} % de la population des grilles tombe hors des contours (côtes, frontières) et n'est rangée dans aucune commune.` : ""}
+Les grilles WorldPop (cellules de 100 m, population répartie sur les zones bâties) sont additionnées à l'intérieur du contour de chaque commune. ${MENTION_GEOALGERIA} Surfaces calculées sur la sphère terrestre à partir des contours, qui sont simplifiés : ${nombre(r.surface_totale_km2)} km² au total, un peu moins que la superficie officielle de l'Algérie (2 381 741 km²) ; les densités sont donc légèrement surestimées. ${r.part_hors_communes_pct != null ? `${nombre(r.part_hors_communes_pct, 2)} % de la population des grilles tombe hors des contours (côtes, frontières) et n'est rangée dans aucune commune.` : ""}
 
 ### À savoir
 - Ce sont des **estimations par modèle**, pas les chiffres d'un recensement de l'ONS : WorldPop part de recensements et d'images satellite pour répartir la population. Elles peuvent s'écarter des chiffres officiels, surtout pour les petites communes et les communes qui grandissent vite.
 - Les années après ${r.derniere_annee_estimee} sont des **projections**.
+- L'évolution d'une année à l'autre suit surtout la tendance nationale du modèle : elle ne permet pas de classer les communes selon leur croissance réelle (seul un recensement le peut).
 - Un code postal par commune : celui de son bureau principal. Les grandes villes ont d'autres codes pour leurs quartiers, qui ne sont pas listés ici.
 - Les codes de commune (\`code_commune\`) suivent l'ancien découpage en 48 wilayas ; \`code_wilaya\` suit le découpage actuel en 69 wilayas.
 
