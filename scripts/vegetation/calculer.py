@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 import warnings
@@ -102,12 +103,30 @@ def requete(url: str, avec_jeton: bool = False) -> urllib.request.Request:
     return urllib.request.Request(url, headers=entetes)
 
 
+def ouvrir_patient(demande: urllib.request.Request, delai: int, essais: int = 4):
+    """Serveurs publics (CHIRPS, API data-dz) : nouvel essai après un délai dépassé, une coupure ou une erreur 5xx."""
+    for essai in range(1, essais + 1):
+        try:
+            return urllib.request.urlopen(demande, timeout=delai)
+        except urllib.error.HTTPError as erreur:
+            if erreur.code < 500 or essai == essais:
+                raise
+            cause = f"HTTP {erreur.code}"
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as erreur:
+            if essai == essais:
+                raise
+            cause = str(getattr(erreur, "reason", erreur))
+        attente = 20 * essai
+        print(f"{demande.full_url.split('?')[0]} : {cause}, nouvel essai dans {attente} s ({essai}/{essais - 1}).")
+        time.sleep(attente)
+
+
 def ouvrir(url: str, avec_jeton: bool = False, plage: str | None = None, delai: int = 600):
     demande = requete(url, avec_jeton)
     if plage:
         demande.add_header("Range", plage)
     if not avec_jeton:
-        return urllib.request.urlopen(demande, timeout=delai)
+        return ouvrir_patient(demande, delai)
     try:
         return OUVREUR_JETON.open(demande, timeout=delai)
     except urllib.error.HTTPError as erreur:
@@ -179,11 +198,20 @@ class Liens(HTMLParser):
             self.liens += [v for k, v in attrs if k == "href" and v]
 
 
-def annees_chirps() -> list[int]:
-    with ouvrir(f"{URL_CHIRPS}/", delai=120) as reponse:
-        analyseur = Liens()
-        analyseur.feed(reponse.read().decode("utf-8", "replace"))
-    return sorted({int(m[1]) for lien in analyseur.liens if (m := re.search(r"chirps-v2\.0\.(\d{4})\.tif$", lien))})
+def annees_chirps(cache: Path) -> list[int]:
+    """Années publiées par CHIRPS. Serveur injoignable : années déjà découpées dans le cache (la plus récente peut
+    alors manquer jusqu'au passage suivant, ce qui ne fausse rien)."""
+    try:
+        with ouvrir(f"{URL_CHIRPS}/", delai=120) as reponse:
+            analyseur = Liens()
+            analyseur.feed(reponse.read().decode("utf-8", "replace"))
+        return sorted({int(m[1]) for lien in analyseur.liens if (m := re.search(r"chirps-v2\.0\.(\d{4})\.tif$", lien))})
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as erreur:
+        en_cache = sorted(int(f.stem) for f in (cache / "chirps").glob("*.npz") if f.stem.isdigit())
+        if not en_cache:
+            raise
+        print(f"CHIRPS injoignable ({getattr(erreur, 'reason', erreur)}) : années du cache seulement ({en_cache[0]}–{en_cache[-1]}).")
+        return en_cache
 
 
 # --- Lecture ------------------------------------------------------------------------------------------------------
@@ -404,7 +432,7 @@ def main() -> None:
     surfaces_wilayas = np.bincount(codes.ravel(), weights=np.where(algerie, aires, 0.0).ravel(), minlength=70)
 
     # Pluie : normale 1991–2020 (zone du Barrage vert) et totaux annuels.
-    annees_pluie = [a for a in annees_chirps() if a >= NORMALE_PLUIE[0]]
+    annees_pluie = [a for a in annees_chirps(cache) if a >= NORMALE_PLUIE[0]]
     normale = [a for a in annees_pluie if NORMALE_PLUIE[0] <= a <= NORMALE_PLUIE[1]]
     if len(normale) < 25:
         sys.exit(f"Normale de pluie incomplète : {len(normale)} années CHIRPS entre {NORMALE_PLUIE[0]} et {NORMALE_PLUIE[1]}.")
