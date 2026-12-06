@@ -41,7 +41,7 @@ from rasterio.windows import from_bounds
 
 URL_API = "https://api.data-dz.com"
 URL_LAADS = "https://ladsweb.modaps.eosdis.nasa.gov/archive/allData/61/MOD13C2"
-URL_CHIRPS = "https://data.chc.ucsb.edu/products/CHIRPS-2.0/global_annual/tifs"
+URL_CHIRPS = "https://data.chc.ucsb.edu/products/CHIRPS/v2.0/global_annual/tifs"
 AGENT = "data-dz-vegetation/1.0 (+https://github.com/new-algeria/api-dz-backend)"
 
 # Cadre de l'Algérie sur la grille mondiale de 0,05° (bords alignés sur la grille).

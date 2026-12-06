@@ -15,7 +15,7 @@ Publie deux données à partir du même calcul :
   fichiers HDF4 de ≈ 95 Mo avec un **jeton Earthdata**, secret GitHub `EARTHDATA_TOKEN`, le même que pour les lumières
   de la nuit). Données de la NASA, sans restriction (Didan, 2021, https://doi.org/10.5067/MODIS/MOD13C2.061).
 - **Pluie** : totaux annuels **CHIRPS 2.0** (Climate Hazards Center, UCSB, domaine public ; Funk et al., 2015),
-  `https://data.chc.ucsb.edu/products/CHIRPS-2.0/global_annual/tifs/`, même grille de 0,05°, sans compte.
+  `https://data.chc.ucsb.edu/products/CHIRPS/v2.0/global_annual/tifs/`, même grille de 0,05°, sans compte.
 - Contours et noms des wilayas : `divisions-administratives` de data-dz (GeoAlgeria, ODbL).
 
 Donnée publiée sous CC BY 4.0, source data-dz `nasa-modis`. Synchronisation `vegetation` (mode `interne`, 30 jours),
