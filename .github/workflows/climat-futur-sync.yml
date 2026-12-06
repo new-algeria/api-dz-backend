@@ -1,0 +1,88 @@
+# Synchronisation « Le climat de demain dans chaque wilaya » (NASA NEX-GDDP-CMIP6, CC BY-SA 4.0) → data-dz
+# (scripts/climat-futur). Passe chaque mois, mais ne travaille qu'à l'échéance réglée dans l'administration du site
+# (/admin/sync, ligne « climat-futur » : 365 jours par défaut ; les projections ne changent qu'à une nouvelle version
+# du jeu de la NASA). Un passage lit 300 fichiers quotidiens (6 modèles × 5 périodes × 5 années × 2 variables,
+# ≈ 245 Mo chacun, téléchargés quatre à la fois depuis le dépôt public de la NASA sur AWS et supprimés après lecture,
+# ≈ 30 min), publie une nouvelle version seulement si les chiffres ont changé et dépose son rapport.
+#
+# Secrets du dépôt : API_URL, CLE_SYNCHRO (aucune clé pour la NASA).
+name: Synchro climat de demain
+
+on:
+  schedule:
+    - cron: "23 9 22 * *"
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : tout calculer et rapporter, ne rien publier"
+        type: boolean
+        default: true
+      forcer:
+        description: "Forcer : ignorer l'échéance"
+        type: boolean
+        default: false
+
+concurrency:
+  group: climat-futur-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  synchro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
+      SYNCHRO_ESSAI: ${{ inputs.essai }}
+      SYNCHRO_FORCER: ${{ inputs.forcer }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Début de l'exécution
+        run: echo "SYNCHRO_DEBUT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Échéance
+        id: echeance
+        run: npx tsx scripts/climat-futur/publier.ts --verifier
+
+      - uses: actions/setup-python@v5
+        if: steps.echeance.outputs.a_faire == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/climat-futur/requirements.txt
+
+      - name: Calculer
+        id: calcul
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: |
+          pip install -q -r scripts/climat-futur/requirements.txt
+          python -m unittest discover -s scripts/climat-futur
+          python scripts/climat-futur/calculer.py --cache "$RUNNER_TEMP/climat-futur/cache" --sortie "$RUNNER_TEMP/climat-futur/sortie"
+
+      - name: Publier et rapporter
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/climat-futur/publier.ts --sortie "$RUNNER_TEMP/climat-futur/sortie"
+
+      - name: Conserver les fichiers calculés
+        if: always() && steps.calcul.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: climat-futur-sortie
+          path: ${{ runner.temp }}/climat-futur/sortie/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Rapporter l'échec
+        if: failure() && steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/climat-futur/publier.ts --echec "Échec de la GitHub Action (étape « ${{ steps.calcul.outcome == 'failure' && 'Calculer' || 'Publier' }} »), voir ses journaux."
