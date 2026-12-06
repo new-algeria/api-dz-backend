@@ -73,6 +73,9 @@ jobs:
       - name: Calculer
         id: calcul
         if: steps.echeance.outputs.a_faire == 'true'
+        env:
+          # Facultatif : servi seulement si le LAADS refuse les demandes anonymes.
+          EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
         run: |
           pip install -q -r scripts/teledetection/requirements.txt
           python -m unittest discover -s scripts/teledetection

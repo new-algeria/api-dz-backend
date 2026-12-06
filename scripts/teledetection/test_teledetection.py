@@ -162,6 +162,12 @@ class TestPoussieres(unittest.TestCase):
         # Dernière colonne du cadre (12,45° E) : cellule 12–13° E.
         self.assertEqual(cadre[0, -1], grille[0, 21])
 
+    def test_reponse_incomplete_reconnue(self):
+        complet = {poussieres.AOD: np.zeros((20, 22)), poussieres.ANGSTROM: np.zeros((20, 22))}
+        self.assertTrue(poussieres.complet(complet, (20, 22)))
+        self.assertFalse(poussieres.complet(poussieres.lire_ascii("<html>Login</html>"), (20, 22)))
+        self.assertEqual(poussieres.apercu("<html>\n  <body> Login </body>"), "<html> <body> Login </body>")
+
     def test_mois_du_jour(self):
         self.assertEqual(poussieres.mois_du_jour(2024, 61), 3)
         self.assertEqual(poussieres.mois_du_jour(2023, 335), 12)
