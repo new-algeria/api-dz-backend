@@ -49,3 +49,9 @@ scripts/torcheres/cache/
 scripts/torcheres/sortie/
 scripts/emissions/sortie/
 scripts/antennes/sortie/
+scripts/mines/sortie/
+scripts/mines/cache/
+scripts/batiments/sortie/
+scripts/batiments/cache/
+scripts/climat-futur/sortie/
+scripts/climat-futur/cache/
