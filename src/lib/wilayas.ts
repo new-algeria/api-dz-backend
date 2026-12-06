@@ -42,6 +42,9 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   // Une ligne par wilaya (décomptes déjà faits) et torchères éteintes comprises : ce ne sont pas des inventaires de lieux.
   "antennes-mobiles-algerie",
   "torcheres-gaz-algerie",
+  // Décomptes déjà faits par commune ou par wilaya (bâtiments) et projections climatiques par wilaya.
+  "batiments-communes",
+  "climat-futur-wilayas",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */

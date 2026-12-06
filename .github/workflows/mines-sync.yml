@@ -1,0 +1,87 @@
+# Synchronisation « La production minière de l'Algérie » (USGS, Minerals Yearbook, domaine public) → data-dz
+# (scripts/mines). Passe chaque mois, mais ne travaille qu'à l'échéance réglée dans l'administration du site
+# (/admin/sync, ligne « mines » : 30 jours par défaut). Un passage lit la page Algérie de l'USGS, télécharge les
+# classeurs de chaque édition (≈ 3 Mo en tout), les assemble et publie une nouvelle version seulement si les chiffres ont
+# changé (nouvelle édition, en général une fois par an), puis dépose son rapport (visible dans /admin/sync).
+#
+# Secrets du dépôt : API_URL, CLE_SYNCHRO (aucune clé pour l'USGS).
+name: Synchro production minière
+
+on:
+  schedule:
+    - cron: "29 7 20 * *"
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : tout calculer et rapporter, ne rien publier"
+        type: boolean
+        default: true
+      forcer:
+        description: "Forcer : ignorer l'échéance"
+        type: boolean
+        default: false
+
+concurrency:
+  group: mines-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  synchro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
+      SYNCHRO_ESSAI: ${{ inputs.essai }}
+      SYNCHRO_FORCER: ${{ inputs.forcer }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Début de l'exécution
+        run: echo "SYNCHRO_DEBUT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Échéance
+        id: echeance
+        run: npx tsx scripts/mines/publier.ts --verifier
+
+      - uses: actions/setup-python@v5
+        if: steps.echeance.outputs.a_faire == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/mines/requirements.txt
+
+      - name: Calculer
+        id: calcul
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: |
+          pip install -q -r scripts/mines/requirements.txt
+          python -m unittest discover -s scripts/mines
+          python scripts/mines/calculer.py --cache "$RUNNER_TEMP/mines/cache" --sortie "$RUNNER_TEMP/mines/sortie"
+
+      - name: Publier et rapporter
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/mines/publier.ts --sortie "$RUNNER_TEMP/mines/sortie"
+
+      - name: Conserver les fichiers calculés
+        if: always() && steps.calcul.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mines-sortie
+          path: ${{ runner.temp }}/mines/sortie/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Rapporter l'échec
+        if: failure() && steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/mines/publier.ts --echec "Échec de la GitHub Action (étape « ${{ steps.calcul.outcome == 'failure' && 'Calculer' || 'Publier' }} »), voir ses journaux."
