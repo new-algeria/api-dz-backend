@@ -1,0 +1,125 @@
+# Synchronisation « Antennes mobiles en Algérie » (OpenCelliD, CC BY-SA 4.0) → data-dz (scripts/antennes).
+# Passe chaque mois, mais ne travaille qu'à l'échéance réglée dans l'administration du site (/admin/sync, ligne
+# « antennes » : 30 jours par défaut). Un passage télécharge le fichier des cellules de l'Algérie (MCC 603), publie une
+# nouvelle version seulement si les chiffres ont changé et dépose son rapport (visible dans /admin/sync).
+# Une pull request qui touche au robot le fait tourner en essai (rien n'est publié), si le jeton est défini.
+#
+# Secrets du dépôt : API_URL, CLE_SYNCHRO, OPENCELLID_TOKEN (jeton gratuit d'un compte opencellid.org ; OpenCelliD
+# limite le nombre de téléchargements par jour).
+name: Synchro antennes
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/antennes/**"
+      - ".github/workflows/antennes-sync.yml"
+  schedule:
+    - cron: "53 4 15 * *"
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : tout calculer et rapporter, ne rien publier"
+        type: boolean
+        default: true
+      forcer:
+        description: "Forcer : ignorer l'échéance"
+        type: boolean
+        default: false
+
+concurrency:
+  group: antennes-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  controle-branche:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      OPENCELLID_TOKEN: ${{ secrets.OPENCELLID_TOKEN }}
+      SYNCHRO_ESSAI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Calculer en essai
+        id: calcul
+        if: env.OPENCELLID_TOKEN != ''
+        run: npx tsx scripts/antennes/calculer.ts --sortie "$RUNNER_TEMP/antennes/sortie"
+
+      - name: Vérifier la publication sans écrire
+        if: env.OPENCELLID_TOKEN != ''
+        run: npx tsx scripts/antennes/publier.ts --essai --sortie "$RUNNER_TEMP/antennes/sortie"
+
+      - name: Jeton absent
+        if: env.OPENCELLID_TOKEN == ''
+        run: echo '::notice::Secret OPENCELLID_TOKEN absent, calcul non testé.'
+
+      - name: Conserver les fichiers calculés
+        if: always() && steps.calcul.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: antennes-sortie-essai
+          path: ${{ runner.temp }}/antennes/sortie/
+          if-no-files-found: error
+          retention-days: 7
+
+  synchro:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
+      OPENCELLID_TOKEN: ${{ secrets.OPENCELLID_TOKEN }}
+      SYNCHRO_ESSAI: ${{ inputs.essai }}
+      SYNCHRO_FORCER: ${{ inputs.forcer }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Début de l'exécution
+        run: echo "SYNCHRO_DEBUT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Échéance
+        id: echeance
+        run: npx tsx scripts/antennes/publier.ts --verifier
+
+      - name: Calculer
+        id: calcul
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/antennes/calculer.ts --sortie "$RUNNER_TEMP/antennes/sortie"
+
+      - name: Publier et rapporter
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/antennes/publier.ts --sortie "$RUNNER_TEMP/antennes/sortie"
+
+      - name: Conserver les fichiers calculés
+        if: always() && steps.calcul.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: antennes-sortie
+          path: ${{ runner.temp }}/antennes/sortie/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Rapporter l'échec
+        if: failure() && steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/antennes/publier.ts --echec "Échec de la GitHub Action (étape « ${{ steps.calcul.outcome == 'failure' && 'Calculer' || 'Publier' }} »), voir ses journaux."

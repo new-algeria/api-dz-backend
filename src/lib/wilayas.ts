@@ -35,7 +35,14 @@ const FICHIERS_PAR_DONNEE: Record<string, string[]> = {
 
 /** Données qui décrivent les communes (une ligne par commune) sans être des inventaires de lieux : jamais comptées
  * (sinon chaque wilaya aurait trois fois son nombre de communes, déjà compté dans le référentiel). */
-export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([DONNEE_POPULATION, "population-communes", "acces-soins-communes"]);
+export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
+  DONNEE_POPULATION,
+  "population-communes",
+  "acces-soins-communes",
+  // Une ligne par wilaya (décomptes déjà faits) et torchères éteintes comprises : ce ne sont pas des inventaires de lieux.
+  "antennes-mobiles-algerie",
+  "torcheres-gaz-algerie",
+]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */
 const TAILLE_MAX_LECTURE = 40 * 1024 * 1024;

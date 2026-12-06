@@ -45,3 +45,7 @@ scripts/vegetation/sortie/
 __pycache__/
 scripts/communes/cache/
 scripts/communes/sortie/
+scripts/torcheres/cache/
+scripts/torcheres/sortie/
+scripts/emissions/sortie/
+scripts/antennes/sortie/
