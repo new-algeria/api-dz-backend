@@ -23,6 +23,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import warnings
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -44,6 +45,7 @@ from commun import (  # noqa: E402
     ecrire,
     ecrire_rapport,
     ligne_wilaya,
+    jeton,
     lire_texte,
     moyenne_ponderee,
     par_code,
@@ -109,6 +111,38 @@ def vers_cadre(grille: np.ndarray) -> np.ndarray:
     return fine[DECALAGE_LIGNES : DECALAGE_LIGNES + HAUTEUR, :LARGEUR]
 
 
+def complet(tableaux: dict[str, np.ndarray], forme: tuple[int, int]) -> bool:
+    return all(v in tableaux and tableaux[v].shape == forme for v in (AOD, ANGSTROM))
+
+
+def apercu(texte: str) -> str:
+    """Début d'une réponse inattendue, sur une ligne, pour les journaux."""
+    return re.sub(r"\s+", " ", texte)[:400]
+
+
+def demander(url: str, cle: str, forme: tuple[int, int]) -> dict[str, np.ndarray]:
+    """
+    Demande le cadre au serveur OPeNDAP : d'abord sans jeton, puis avec le jeton Earthdata s'il existe (le LAADS peut
+    refuser les demandes anonymes venues de certains serveurs, comme ceux de GitHub), puis une dernière fois après une
+    pause. Une réponse inattendue est affichée dans les journaux.
+    """
+    tentatives = [False] + ([True] if jeton() else []) + [bool(jeton())]
+    for numero, avec_jeton in enumerate(tentatives, start=1):
+        try:
+            texte = lire_texte(url, avec_jeton=avec_jeton, delai=180)
+        except urllib.error.HTTPError as erreur:
+            texte = f"HTTP {erreur.code} {erreur.reason} : {erreur.read(400).decode('utf-8', 'replace')}"
+        tableaux = lire_ascii(texte)
+        if complet(tableaux, forme):
+            return tableaux
+        print(f"{cle} : réponse OPeNDAP inattendue ({'avec' if avec_jeton else 'sans'} jeton, essai {numero}/{len(tentatives)}) : {apercu(texte)}")
+        time.sleep(15 * numero)
+    sys.exit(
+        f"Le serveur OPeNDAP du LAADS ne renvoie pas les données de {cle} (réponse ci-dessus). "
+        + ("Le jeton EARTHDATA_TOKEN n'a pas suffi : vérifier qu'il n'a pas expiré." if jeton() else "Ajouter le secret EARTHDATA_TOKEN au workflow peut lever un refus des demandes anonymes.")
+    )
+
+
 def mois_depuis_le_cache(cle: str, dossier: str, cache: Path) -> dict[str, np.ndarray]:
     fichier = cache / "mois" / f"{cle}.npz"
     if fichier.exists():
@@ -119,11 +153,8 @@ def mois_depuis_le_cache(cle: str, dossier: str, cache: Path) -> dict[str, np.nd
         sys.exit(f"Dossier LAADS {dossier} : {len(noms)} fichiers HDF au lieu de 1.")
     (l0, l1), (c0, c1) = LIGNES, COLONNES
     url = f"{URL_OPENDAP}/{dossier}/{noms[0]}.ascii?{AOD}%5B{l0}:{l1}%5D%5B{c0}:{c1}%5D,{ANGSTROM}%5B{l0}:{l1}%5D%5B{c0}:{c1}%5D"
-    tableaux = lire_ascii(lire_texte(url, delai=180))
     forme = (l1 - l0 + 1, c1 - c0 + 1)
-    for variable in (AOD, ANGSTROM):
-        if variable not in tableaux or tableaux[variable].shape != forme:
-            sys.exit(f"Réponse OPeNDAP inattendue pour {cle} ({variable}) : {tableaux.get(variable, np.empty(0)).shape}.")
+    tableaux = demander(url, cle, forme)
     resultat = {v: en_valeurs(tableaux[v], v) for v in (AOD, ANGSTROM)}
     fichier.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(fichier, aod=resultat[AOD].astype(np.float32), angstrom=resultat[ANGSTROM].astype(np.float32))
