@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyserRecherche, correspond, indexerDonnee, normaliserTexte, pertinence, racine } from "../src/lib/moteur-recherche.js";
+import { analyserRecherche, correspond, distance, indexerDonnee, motApproche, normaliserTexte, pertinence, prononciation, racine } from "../src/lib/moteur-recherche.js";
 
 const donnee = (titre: Record<string, string>, description = "", mots_cles: string[] = []) => ({
   index: indexerDonnee([...Object.values(titre), description, ...mots_cles]),
@@ -103,5 +103,36 @@ describe("moteur de recherche : synonymes", () => {
     expect(pertinence(analyserRecherche("pharmacies"), pharmacies.titre)).toBe(0);
     expect(pertinence(analyserRecherche("pharma"), pharmacies.titre)).toBe(1);
     expect(pertinence(analyserRecherche("hôpital"), incendies.titre)).toBe(3);
+  });
+
+  it("tolère les fautes de frappe", () => {
+    expect(trouve("farmacie", pharmacies)).toBe(true);
+    expect(trouve("electrisite", electricite)).toBe(true);
+    expect(trouve("electricty", electricite)).toBe(true);
+    expect(trouve("hopitl", sante)).toBe(true);
+    expect(trouve("medicamant", pharmacies)).toBe(true);
+    expect(trouve("صيدليه", pharmacies)).toBe(true);
+    expect(trouve("farmacie oran", pharmacies)).toBe(true);
+  });
+
+  it("reste prudent avec les mots courts et les mots sans rapport", () => {
+    expect(trouve("zzzz", pharmacies)).toBe(false);
+    expect(trouve("farm", electricite)).toBe(false);
+    expect(trouve("pot", ports)).toBe(false);
+    expect(trouve("farmacie", electricite)).toBe(false);
+    expect(motApproche("ecolle", "economi")).toBe(false);
+  });
+
+  it("classe les résultats approchés après les autres", () => {
+    expect(pertinence(analyserRecherche("farmacie"), pharmacies.titre)).toBeGreaterThan(1);
+    expect(pertinence(analyserRecherche("electrisite"), electricite.titre)).toBeGreaterThan(1);
+  });
+
+  it("prononciation et distance", () => {
+    expect(prononciation("pharmac")).toBe(prononciation("farmac"));
+    expect(prononciation("quai")).toBe("kai");
+    expect(distance("electrisit", "electricit", 2)).toBe(1);
+    expect(distance("abcd", "abdc", 1)).toBe(1);
+    expect(distance("abc", "xyzuvw", 2)).toBe(3);
   });
 });
