@@ -12,7 +12,7 @@ import {
 } from "../lib/catalogue.js";
 import { colonnesDe, FORMATS_SORTIE, lignesAPlat } from "../lib/conversion.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
-import { lienTelechargement, lireTableDonnee } from "../lib/fichiers.js";
+import { lienPaquetComplet, lienTelechargement, lireTableDonnee } from "../lib/fichiers.js";
 import { chargerChiffresWilayas, codeWilaya, rangDe } from "../lib/wilayas.js";
 import { langueApercu, pageIntrouvable, pagePartage, type FicheApercu } from "../lib/partage.js";
 import { limiteDebit } from "../middleware/limite-debit.js";
@@ -237,23 +237,26 @@ routesPubliques.openapi(
     request: {
       params: ParamsSlug,
       query: z.object({
-        format: z.enum([...FORMATS_SORTIE, "ics", "pdf", "xml", "zip"]).default("json"),
+        format: z
+          .enum([...FORMATS_SORTIE, "ics", "pdf", "xml", "zip", "package"])
+          .default("json")
+          .openapi({ description: "`package` : paquet complet (zip de tous les fichiers d'origine, README.md, LICENCE.txt, datapackage.json) ; `file` est alors ignoré" }),
         file: NomFichier.optional(),
         inline: z.enum(["1", "0", "true", "false"]).optional().transform((valeur) => valeur === "1" || valeur === "true"),
       }),
     },
     responses: {
       302: { description: "Redirection vers le fichier", headers: z.object({ Location: z.url() }) },
-      ...reponsesErreur(400, 403, 404, 422, 429),
+      ...reponsesErreur(400, 403, 404, 413, 422, 429),
     },
   }),
   async (c) => {
     const { slug } = c.req.valid("param");
     const { format, file, inline } = c.req.valid("query");
-    const lien = await lienTelechargement(slug, format, file, inline);
+    const lien = format === "package" ? await lienPaquetComplet(slug) : await lienTelechargement(slug, format, file, inline);
     if (!inline) {
       try {
-        await compterEvenementDonnee(slug, "telechargement", { fichier: file ?? null, format, origine: "api" });
+        await compterEvenementDonnee(slug, "telechargement", { fichier: format === "package" ? null : (file ?? null), format, origine: "api" });
       } catch (erreur) {
         // Les statistiques ne doivent pas empêcher un téléchargement valide.
         console.error("Impossible d'incrémenter le compteur de téléchargements", c.get("requestId"), erreur);
@@ -279,7 +282,10 @@ routesPubliques.openapi(
     request: {
       params: ParamsSlug,
       query: z.object({
-        format: z.enum([...FORMATS_SORTIE, "ics", "pdf", "xml", "zip"]).default("json"),
+        format: z
+          .enum([...FORMATS_SORTIE, "ics", "pdf", "xml", "zip", "package"])
+          .default("json")
+          .openapi({ description: "`package` : paquet complet (zip de tous les fichiers d'origine, README.md, LICENCE.txt, datapackage.json) ; `file` est alors ignoré" }),
         file: NomFichier.optional(),
       }),
     },
@@ -288,7 +294,7 @@ routesPubliques.openapi(
         description: "Lien signé du fichier",
         content: { "application/json": { schema: z.object({ url: z.url(), format: z.string(), fichier: z.string().nullable() }) } },
       },
-      ...reponsesErreur(400, 403, 404, 422, 429),
+      ...reponsesErreur(400, 403, 404, 413, 422, 429),
     },
   }),
   async (c) => {
@@ -313,15 +319,15 @@ routesPubliques.openapi(
         { limite: LIMITE_TELECHARGEMENTS_JOUR, fin: jour?.fin ?? null }
       );
     }
-    const url = await lienTelechargement(slug, format, file);
+    const url = format === "package" ? await lienPaquetComplet(slug) : await lienTelechargement(slug, format, file);
     try {
-      await compterEvenementDonnee(slug, "telechargement", { utilisateurId, fichier: file ?? null, format, origine: "site" });
+      await compterEvenementDonnee(slug, "telechargement", { utilisateurId, fichier: format === "package" ? null : (file ?? null), format, origine: "site" });
     } catch (erreur) {
       // Les statistiques ne doivent pas empêcher un téléchargement valide.
       console.error("Impossible d'enregistrer le téléchargement", c.get("requestId"), erreur);
     }
     sansCache(c);
-    return c.json({ url, format, fichier: file ?? null }, 200);
+    return c.json({ url, format, fichier: format === "package" ? null : (file ?? null) }, 200);
   }
 );
 
