@@ -8,6 +8,9 @@
  *    cherchés : le site ouvre alors chaque fiche sur cette wilaya (`?zone=31`).
  * 3. Synonymes en français, anglais et arabe (hôpital → santé, feux → incendies…), à compléter d'après les
  *    recherches sans résultat de /admin/analytics.
+ * 4. Fautes de frappe : un mot qui ne trouve rien tel quel est cherché de façon approchée (« farmacie »,
+ *    « electrisite », « hopitl ») : même prononciation (ph = f, qu = k, y = i, lettres doublées…), puis une
+ *    lettre de différence (deux à partir de 8 lettres). Jamais en dessous de 4 lettres.
  */
 
 // ---------------------------------------------------------------- Normalisation
@@ -251,8 +254,12 @@ const designeLeMot = (motRacine: string, synonyme: string[]) =>
 export function equivalents(motRacine: string): Expression[] {
   const resultat: Expression[] = [{ mots: [motRacine], exact: false }];
   const vus = new Set([motRacine]);
-  for (const groupe of SYNONYMES) {
-    if (!groupe.some((synonyme) => designeLeMot(motRacine, synonyme))) continue;
+  let groupes = SYNONYMES.filter((groupe) => groupe.some((synonyme) => designeLeMot(motRacine, synonyme)));
+  // Aucun groupe : le mot est peut-être mal tapé (« hopitl », « medicamant »).
+  if (groupes.length === 0) {
+    groupes = SYNONYMES.filter((groupe) => groupe.some((synonyme) => synonyme.length === 1 && motApproche(motRacine, synonyme[0], false)));
+  }
+  for (const groupe of groupes) {
     for (const synonyme of groupe) {
       const cle = synonyme.join(" ");
       if (!vus.has(cle)) {
@@ -262,6 +269,77 @@ export function equivalents(motRacine: string): Expression[] {
     }
   }
   return resultat;
+}
+
+// ---------------------------------------------------------------- Fautes de frappe
+
+const cachePrononciation = new Map<string, string>();
+
+/** Clé de prononciation d'une racine latine : « pharmac » et « farmac » donnent « farmak ». L'arabe est gardé tel quel. */
+export function prononciation(mot: string): string {
+  if (ARABE.test(mot)) return mot;
+  let cle = cachePrononciation.get(mot);
+  if (cle === undefined) {
+    cle = mot
+      .replace(/ph/g, "f")
+      .replace(/th/g, "t")
+      .replace(/ck/g, "k")
+      .replace(/qu?/g, "k")
+      .replace(/c(?=[eiy])/g, "s")
+      .replace(/c/g, "k")
+      .replace(/y/g, "i")
+      .replace(/z/g, "s")
+      .replace(/h/g, "")
+      .replace(/(.)\1+/g, "$1");
+    if (cachePrononciation.size > 50_000) cachePrononciation.clear();
+    cachePrononciation.set(mot, cle);
+  }
+  return cle;
+}
+
+/** Distance d'édition (insertion, suppression, remplacement, deux lettres inversées), arrêtée au-delà de `max`. */
+export function distance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let avantDerniere: number[] = [];
+  let derniere = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const ligne = [i];
+    let minimum = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cout = a[i - 1] === b[j - 1] ? 0 : 1;
+      let valeur = Math.min(derniere[j] + 1, ligne[j - 1] + 1, derniere[j - 1] + cout);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) valeur = Math.min(valeur, avantDerniere[j - 2] + 1);
+      ligne.push(valeur);
+      minimum = Math.min(minimum, valeur);
+    }
+    if (minimum > max) return max + 1;
+    avantDerniere = derniere;
+    derniere = ligne;
+  }
+  return derniere[b.length];
+}
+
+/** Écart toléré selon la longueur de la clé : aucun sous 5 lettres (seule la prononciation compte), 1, puis 2 dès 8. */
+const ecartTolere = (mot: string) => (mot.length >= 8 ? 2 : mot.length >= 5 ? 1 : 0);
+
+/**
+ * Le mot tapé ressemble-t-il à `candidat` ? Même prononciation, ou une ou deux lettres de différence.
+ * `debut` : le mot tapé peut n'être que le début du candidat (frappe en cours).
+ */
+export function motApproche(mot: string, candidat: string, debut = true): boolean {
+  if (mot.length < 4) return false;
+  const a = prononciation(mot);
+  // « zzzz » donnerait « s », qui commence presque tout.
+  if (a.length < 4) return false;
+  const b = prononciation(candidat);
+  if (debut ? b.startsWith(a) : a === b) return true;
+  const ecart = ecartTolere(a);
+  if (ecart === 0 || b.length < a.length - ecart) return false;
+  if (!debut) return distance(a, b, ecart) <= ecart;
+  for (let longueur = Math.max(1, a.length - ecart); longueur <= Math.min(b.length, a.length + ecart); longueur++) {
+    if (distance(a, b.slice(0, longueur), ecart) <= ecart) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- Analyse de la recherche
@@ -305,19 +383,29 @@ export function indexerDonnee(champs: (string | null | undefined)[]): IndexReche
 const expressionTrouvee = (expression: Expression, index: IndexRecherche) =>
   expression.mots.every((mot) => index.some((candidat) => (expression.exact ? candidat === mot : candidat.startsWith(mot))));
 
-/** Chaque mot cherché doit être trouvé (lui ou l'un de ses équivalents), en début de mot. */
-export function correspond(analyse: AnalyseRecherche, index: IndexRecherche): boolean {
-  return analyse.mots.every((expressions) => expressions.some((expression) => expressionTrouvee(expression, index)));
+/** Le mot tapé (une seule racine), cherché de façon approchée dans l'index (fautes de frappe). */
+const expressionApprochee = (expression: Expression, index: IndexRecherche) =>
+  expression.mots.length === 1 && index.some((candidat) => motApproche(expression.mots[0], candidat));
+
+/**
+ * Chaque mot cherché doit être trouvé (lui ou l'un de ses équivalents), en début de mot ; à défaut, et si
+ * `approche` (par défaut), le mot tapé est cherché de façon approchée.
+ */
+export function correspond(analyse: AnalyseRecherche, index: IndexRecherche, approche = true): boolean {
+  return analyse.mots.every(
+    (expressions) =>
+      expressions.some((expression) => expressionTrouvee(expression, index)) || (approche && expressionApprochee(expressions[0], index))
+  );
 }
 
 /**
  * 0 : chaque mot tapé est un mot du titre ; 1 : il commence un mot du titre ; 2 : dans le titre grâce aux
- * synonymes ; 3 : ailleurs (description, mots-clés, source).
+ * synonymes ; 3 : ailleurs (description, mots-clés, source) ou seulement de façon approchée.
  */
 export function pertinence(analyse: AnalyseRecherche, indexTitre: IndexRecherche): number {
   const tapes = analyse.mots.map((expressions) => expressions[0]);
   if (tapes.every((expression) => expressionTrouvee({ ...expression, exact: true }, indexTitre))) return 0;
   if (tapes.every((expression) => expressionTrouvee(expression, indexTitre))) return 1;
-  if (correspond(analyse, indexTitre)) return 2;
+  if (correspond(analyse, indexTitre, false)) return 2;
   return 3;
 }
