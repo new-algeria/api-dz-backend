@@ -3,6 +3,7 @@ Données par commune (1 541 communes) : population et accès aux soins.
 
     python scripts/communes/calculer.py population  [--annees 2015-2030] [--cache DOSSIER] [--sortie DOSSIER]
     python scripts/communes/calculer.py acces-soins [--annee 2020]       [--cache DOSSIER] [--sortie DOSSIER]
+    python scripts/communes/calculer.py acces-villes [--annee 2015]      [--cache DOSSIER] [--sortie DOSSIER]
 
 Contours, noms, daïras et codes postaux des communes : donnée `divisions-administratives` de data-dz
 (GeoAlgeria, ODbL), fichier `commune-boundaries`, lu par l'API publique.
@@ -12,6 +13,9 @@ Contours, noms, daïras et codes postaux des communes : donnée `divisions-admin
 - acces-soins : cartes du temps de trajet jusqu'à l'hôpital ou la clinique le plus proche (Malaria Atlas Project,
   Weiss et al. 2020, 2019, ≈ 1 km, CC BY 3.0), en voiture et à pied, moyennées dans chaque commune en pondérant par
   la population WorldPop de la même époque. Publie `acces-soins-communes`.
+- acces-villes : carte du temps de trajet jusqu'à la ville de 50 000 habitants ou plus la plus proche (Malaria Atlas
+  Project, Weiss et al. 2018, réseau de 2015, ≈ 1 km), moyennée dans chaque commune en pondérant par la population
+  WorldPop 2015. Publie `acces-villes-communes`.
 
 Écrit dans le dossier de sortie (par défaut scripts/communes/sortie/<calcul>/, ignoré par git) les fichiers de la
 donnée (JSON, CSV, GeoJSON) et rapport.json, lu par publier.ts.
@@ -41,10 +45,14 @@ DOI_WORLDPOP = "https://doi.org/10.5258/SOTON/WP00839"
 ANNEE_DERNIERE_ESTIMATION = 2025  # comme scripts/population : les années suivantes sont projetées
 URL_MAP = (
     "https://data.malariaatlas.org/geoserver/Accessibility/ows?service=WCS&version=2.0.1&request=GetCoverage"
-    "&coverageId=Accessibility__202001_Global_{couche}&subset=Long(-9,12.5)&subset=Lat(18.5,37.5)&format=image/geotiff"
+    "&coverageId={couche}&subset=Long(-9,12.5)&subset=Lat(18.5,37.5)&format=image/geotiff"
 )
-COUCHES_MAP = {"voiture": "Motorized_Travel_Time_to_Healthcare", "pied": "Walking_Only_Travel_Time_To_Healthcare"}
+COUCHES_MAP = {"voiture": "Accessibility__202001_Global_Motorized_Travel_Time_to_Healthcare",
+               "pied": "Accessibility__202001_Global_Walking_Only_Travel_Time_To_Healthcare"}
 ANNEE_MAP = 2019  # emplacements des hôpitaux et cliniques relevés mi-2019
+COUCHE_VILLES = ("Accessibility__201501_Global_Travel_Time_to_Cities", "map-villes-2015.tif")
+ANNEE_VILLES = 2015  # réseau routier et villes de 2015 (Weiss et al., 2018)
+SEUILS_VILLES = (30, 60, 120)
 # Seuils (minutes) des parts de population publiées.
 SEUILS = {"voiture": (30, 60), "pied": (60, 120)}
 # Tranches du fichier national (minutes, borne haute exclue).
@@ -417,7 +425,7 @@ class Cumuls:
 def calculer_acces_soins(options) -> dict:
     communes = charger_communes(options.cache)
     n = len(communes)
-    grilles = {mode: GrilleTemps.ouvrir(telecharger(URL_MAP.format(couche=couche), options.cache / f"map-{couche}.tif"))
+    grilles = {mode: GrilleTemps.ouvrir(telecharger(URL_MAP.format(couche=couche), options.cache / f"map-{couche.split('Global_')[-1]}.tif"))
                for mode, couche in COUCHES_MAP.items()}
     chemin = telecharger(URL_WORLDPOP.format(annee=options.annee), options.cache / f"dza_pop_{options.annee}_CN_100m_R2025A_v1.tif")
     cumuls = {mode: Cumuls(n, SEUILS[mode]) for mode in grilles}
@@ -545,16 +553,125 @@ def publier_acces_soins(communes: Communes, population: np.ndarray, cumuls: dict
     return rapport
 
 
+# --- Accès aux villes ---------------------------------------------------------------------------------------------
+
+
+def calculer_acces_villes(options) -> dict:
+    communes = charger_communes(options.cache)
+    n = len(communes)
+    couche, fichier = COUCHE_VILLES
+    grille = GrilleTemps.ouvrir(telecharger(URL_MAP.format(couche=couche), options.cache / fichier))
+    chemin = telecharger(URL_WORLDPOP.format(annee=options.annee), options.cache / f"dza_pop_{options.annee}_CN_100m_R2025A_v1.tif")
+    cumuls = Cumuls(n, SEUILS_VILLES)
+    population = np.zeros(n + 1)
+
+    def traiter(_k, valeurs, codes, lignes, colonnes, t):
+        lons = t.c + (colonnes + 0.5) * t.a
+        lats = t.f + (lignes + 0.5) * t.e
+        population[:] += np.bincount(codes, weights=valeurs, minlength=n + 1)
+        cumuls.ajouter(valeurs, codes, grille.valeurs(lons, lats))
+
+    parcourir([chemin], communes, traiter)
+    return publier_acces_villes(communes, population, cumuls, options.annee, options.sortie)
+
+
+def metriques_villes(c: Cumuls, indices) -> dict:
+    return {
+        "temps_ville_minutes": arrondi(c.moyenne(indices), 1),
+        **{f"part_plus_{seuil}min_pct": arrondi(c.part(j, indices), 1) for j, seuil in enumerate(c.seuils)},
+    }
+
+
+def publier_acces_villes(communes: Communes, population: np.ndarray, cumuls: Cumuls, annee_pop: int, sortie: Path) -> dict:
+    sortie.mkdir(parents=True, exist_ok=True)
+    n = len(communes)
+    entites, tableau = [], []
+    minutes_ar = lambda valeur: "—" if valeur is None else str(int(round(valeur)))
+    for i in range(n):
+        identite = communes.proprietes(i)
+        m = metriques_villes(cumuls, [i + 1])
+        chiffres = {f"population_{annee_pop}": arrondi(population[i + 1]), **m}
+        proprietes = {
+            "commune": identite["commune"],
+            "resume": f"Ville de 50 000 habitants ou plus la plus proche : {duree_fr(m['temps_ville_minutes'])} de trajet (moyenne estimée)",
+            "commune_ar": identite["commune_ar"],
+            "resume_ar": f"أقرب مدينة يفوق عدد سكانها 50 ألف نسمة: {minutes_ar(m['temps_ville_minutes'])} دقيقة (تقدير)",
+            **{k: val for k, val in identite.items() if k not in ("commune", "commune_ar")},
+            **chiffres,
+        }
+        entites.append({"type": "Feature", "properties": proprietes, "geometry": geometrie_arrondie(communes.entites[i]["geometry"])})
+        tableau.append({**identite, **chiffres})
+
+    par_wilaya: dict[str, list[int]] = {}
+    for i in range(n):
+        par_wilaya.setdefault(communes.proprietes(i)["code_wilaya"], []).append(i + 1)
+    wilayas = []
+    for code in sorted(par_wilaya):
+        w = communes.wilayas[int(code)]
+        indices = par_wilaya[code]
+        wilayas.append({"code_wilaya": code, "wilaya": w["name_fr"], "wilaya_ar": w["name_ar"],
+                        f"population_{annee_pop}": arrondi(population[indices].sum()), **metriques_villes(cumuls, indices)})
+
+    total = cumuls.tranches.sum()
+    nationale = [
+        {"tranche": libelle, "ordre": j + 1, "population": arrondi(cumuls.tranches[j]),
+         "part_pct": arrondi(cumuls.tranches[j] / total * 100, 1) if total else None}
+        for j, (_, _, libelle) in enumerate(TRANCHES)
+    ]
+
+    ecrire_geojson(sortie, "acces-villes-communes", entites)
+    ecrire(sortie, "acces-villes-communes-tableau", tableau)
+    ecrire(sortie, "acces-villes-wilayas", wilayas)
+    ecrire(sortie, "acces-villes-nationale", nationale)
+
+    peuplees = [l for l in tableau if (l[f"population_{annee_pop}"] or 0) >= 1_000 and l["temps_ville_minutes"] is not None]
+    loin = sorted(peuplees, key=lambda l: -l["temps_ville_minutes"])
+    w_ok = [w for w in wilayas if w["temps_ville_minutes"] is not None]
+    mesuree = cumuls.population[1:].sum()
+    toutes = list(range(1, n + 1))
+    rapport = {
+        "genere_le": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "annee_reseau": ANNEE_VILLES,
+        "annee_population": annee_pop,
+        "nb_communes": n,
+        "population": arrondi(population[1:].sum()),
+        "part_population_sans_estimation_pct": arrondi((1 - mesuree / population[1:].sum()) * 100, 2) if population[1:].sum() else None,
+        "national": metriques_villes(cumuls, toutes),
+        "seuils": list(SEUILS_VILLES),
+        "population_plus_60min": arrondi(cumuls.au_dela[1][1:].sum()),
+        "population_plus_120min": arrondi(cumuls.au_dela[2][1:].sum()),
+        "population_moins_30min": arrondi(mesuree - cumuls.au_dela[0][1:].sum()),
+        "communes_moyenne_plus_60min": sum(1 for l in tableau if (l["temps_ville_minutes"] or 0) > 60),
+        "communes_les_plus_eloignees": [{"commune": l["commune"], "wilaya": l["wilaya"], "temps_ville_minutes": l["temps_ville_minutes"]} for l in loin[:5]],
+        "wilayas_les_plus_eloignees": [{"wilaya": w["wilaya"], "temps_ville_minutes": w["temps_ville_minutes"], "part_plus_60min_pct": w["part_plus_60min_pct"]}
+                                       for w in sorted(w_ok, key=lambda w: -w["temps_ville_minutes"])[:5]],
+        "wilayas_les_mieux_reliees": [{"wilaya": w["wilaya"], "temps_ville_minutes": w["temps_ville_minutes"], "part_plus_30min_pct": w["part_plus_30min_pct"]}
+                                      for w in sorted(w_ok, key=lambda w: w["temps_ville_minutes"])[:5]],
+        "tranches": nationale,
+        "nb_lignes": {
+            "acces-villes-communes": n,
+            "acces-villes-communes-tableau": n,
+            "acces-villes-wilayas": len(wilayas),
+            "acces-villes-nationale": len(nationale),
+        },
+    }
+    (sortie / "rapport.json").write_text(json.dumps(rapport, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return rapport
+
+
 def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    arguments.add_argument("calcul", choices=["population", "acces-soins"])
+    arguments.add_argument("calcul", choices=["population", "acces-soins", "acces-villes"])
     arguments.add_argument("--annees", default="2015-2030", help="population : ex. 2015-2030")
-    arguments.add_argument("--annee", type=int, default=2020, help="acces-soins : année de la population de pondération")
+    arguments.add_argument("--annee", type=int, default=None, help="acces-soins (2020), acces-villes (2015) : année de la population de pondération")
     arguments.add_argument("--cache", type=Path, default=DOSSIER / "cache")
     arguments.add_argument("--sortie", type=Path, default=None)
     options = arguments.parse_args()
     options.sortie = options.sortie or DOSSIER / "sortie" / options.calcul
-    rapport = calculer_population(options) if options.calcul == "population" else calculer_acces_soins(options)
+    if options.annee is None:
+        options.annee = ANNEE_VILLES if options.calcul == "acces-villes" else 2020
+    calculs = {"population": calculer_population, "acces-soins": calculer_acces_soins, "acces-villes": calculer_acces_villes}
+    rapport = calculs[options.calcul](options)
     print(json.dumps({k: v for k, v in rapport.items() if k not in ("tranches",)}, ensure_ascii=False, indent=1))
 
 

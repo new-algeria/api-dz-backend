@@ -3,13 +3,16 @@
 //
 //   population   → population-communes   (WorldPop, contours et codes postaux GeoAlgeria)
 //   acces-soins  → acces-soins-communes  (Malaria Atlas Project, pondéré par la population WorldPop)
+//   acces-villes → acces-villes-communes (Malaria Atlas Project 2015, pondéré par la population WorldPop)
 
 import type { FichierPublie } from "../commun/publication.js";
 import { nombre } from "../commun/publication.js";
 
 export const MIGRATION = "20261216000055";
-export type Calcul = "population" | "acces-soins";
-export const CALCULS: readonly Calcul[] = ["population", "acces-soins"];
+export type Calcul = "population" | "acces-soins" | "acces-villes";
+export const CALCULS: readonly Calcul[] = ["population", "acces-soins", "acces-villes"];
+/** Migration qui crée la synchronisation de chaque calcul. */
+export const MIGRATIONS: Record<Calcul, string> = { population: "20261216000055", "acces-soins": "20261216000055", "acces-villes": "20261219000058" };
 
 const number = (n: number, d = 0) => n.toLocaleString("en-US", { maximumFractionDigits: d });
 const liste = (noms: string[]) => (noms.length < 2 ? noms.join("") : `${noms.slice(0, -1).join(", ")} et ${noms[noms.length - 1]}`);
@@ -205,6 +208,90 @@ Le Malaria Atlas Project a calculé, pour chaque carré d'environ 1 km de la pla
   };
 }
 
+// --- Accès aux villes ---------------------------------------------------------------------------------------------
+
+type MetriquesVilles = { temps_ville_minutes: number | null; part_plus_30min_pct: number | null; part_plus_60min_pct: number | null; part_plus_120min_pct: number | null };
+export interface RapportAccesVilles {
+  annee_reseau: number;
+  annee_population: number;
+  nb_communes: number;
+  population: number;
+  part_population_sans_estimation_pct: number | null;
+  national: MetriquesVilles;
+  population_plus_60min: number;
+  population_plus_120min: number;
+  population_moins_30min: number;
+  communes_moyenne_plus_60min: number;
+  communes_les_plus_eloignees: (Commune & { temps_ville_minutes: number })[];
+  wilayas_les_plus_eloignees: { wilaya: string; temps_ville_minutes: number; part_plus_60min_pct: number }[];
+  wilayas_les_mieux_reliees: { wilaya: string; temps_ville_minutes: number; part_plus_30min_pct: number }[];
+  nb_lignes: Record<string, number>;
+}
+
+export function champsAccesVilles(r: RapportAccesVilles) {
+  const n = r.national;
+  const loin = liste(r.wilayas_les_plus_eloignees.slice(0, 3).map((w) => `${w.wilaya} (${duree(w.temps_ville_minutes)})`));
+  const court = (t: number) => (t < 1 ? "moins d'une minute" : duree(t));
+  const pres = liste(r.wilayas_les_mieux_reliees.slice(0, 3).map((w) => `${w.wilaya} (${court(w.temps_ville_minutes)})`));
+  const communes = liste(r.communes_les_plus_eloignees.slice(0, 3).map((c) => `${c.commune} (${c.wilaya}, ${duree(c.temps_ville_minutes)})`));
+  const partMoins30 = r.population ? (r.population_moins_30min / r.population) * 100 : 0;
+  const readme = `## Temps de trajet jusqu'à la ville la plus proche
+
+En moyenne, un habitant de l'Algérie est à **${duree(n.temps_ville_minutes)}** d'une ville de 50 000 habitants ou plus. **${nombre(r.population_moins_30min)} personnes** (${nombre(partMoins30, 1)} %) y sont en moins d'une demi-heure, mais **${nombre(r.population_plus_60min)}** (${nombre(n.part_plus_60min_pct ?? 0, 1)} %) vivent à plus d'une heure, dont ${nombre(r.population_plus_120min)} à plus de deux heures.
+Les wilayas les plus éloignées d'une grande ville : ${loin}. Les mieux reliées : ${pres}.
+Communes les plus isolées (plus de 1 000 habitants) : ${communes}.
+
+### Fichiers
+- \`acces-villes-communes\` (principal, GeoJSON) : contour de chaque commune avec sa population ${r.annee_population}, le temps de trajet moyen de ses habitants jusqu'à la ville la plus proche et la part d'entre eux à plus de 30 min, 1 h et 2 h.
+- \`acces-villes-communes-tableau\` : les mêmes colonnes, sans les contours (Excel, CSV).
+- \`acces-villes-wilayas\` : les mêmes mesures pour chacune des 69 wilayas.
+- \`acces-villes-nationale\` : population par tranche de temps de trajet (moins de 15 min, 15 à 30 min, 30 min à 1 h, 1 à 2 h, plus de 2 h).
+
+### Méthode
+Le Malaria Atlas Project a calculé, pour chaque carré d'environ 1 km de la planète, le temps de trajet le plus court jusqu'au centre urbain de **50 000 habitants ou plus** le plus proche, d'après les routes (OpenStreetMap, Google), les voies ferrées, les fleuves, le relief et l'occupation du sol de ${r.annee_reseau} (Weiss et al., 2018). Chaque carré est pondéré par sa population WorldPop ${r.annee_population} (100 m) : le temps d'une commune est celui de ses habitants, pas celui de son désert. ${MENTION_GEOALGERIA}
+
+### À savoir
+- Ce sont des **estimations par modèle**, pour la situation de ${r.annee_reseau} : vitesse optimale (voiture sur les routes, marche ailleurs), sans embouteillage. Les routes ouvertes depuis (autoroutes, rocades, route transsaharienne) ne sont pas prises en compte.
+- Une « ville » est un centre urbain de 50 000 habitants ou plus selon les données mondiales de ${r.annee_reseau} : un chef-lieu plus petit, même important pour sa région, ne compte pas. C'est pourquoi certaines communes du Grand Sud affichent plusieurs heures de trajet.
+- Le temps est mesuré jusqu'au centre urbain, pas jusqu'à un service précis (hôpital, université, administration). Pour l'hôpital, voir la donnée \`acces-soins-communes\`.
+- ${r.part_population_sans_estimation_pct != null ? `${nombre(r.part_population_sans_estimation_pct, 1)} % de la population tombe sur des cellules sans estimation (bord de mer) et n'entre pas dans les moyennes.` : ""}
+
+### Sources et licences
+- Weiss, D. J. et al. (2018). *A global map of travel time to cities to assess inequalities in accessibility in 2015*. Nature 553, 333–336. Carte du Malaria Atlas Project, CC BY 3.0 (adaptée : moyennes par commune).
+- Population : WorldPop, université de Southampton, *Global 2 (R2025A v1)*, CC BY 4.0, https://doi.org/10.5258/SOTON/WP00839
+- Contours des communes : GeoAlgeria (Yasser's studio), ODbL 1.0, https://geoalgeria.com — base publiée sous ODbL 1.0.
+`;
+  return {
+    titre: {
+      fr: "Accès aux villes : temps de trajet jusqu'à la ville la plus proche, commune par commune",
+      en: "Access to cities: travel time to the nearest city, by municipality",
+      ar: "الوصول إلى المدن: مدة التنقل إلى أقرب مدينة، حسب البلدية",
+    },
+    description: {
+      fr: `Temps de trajet moyen des habitants de chaque commune jusqu'à la ville de 50 000 habitants ou plus la plus proche (Malaria Atlas Project, ${r.annee_reseau}, pondéré par la population WorldPop). ${nombre(r.population_plus_60min)} personnes vivent à plus d'une heure d'une grande ville.`,
+      en: `Average travel time of the inhabitants of every municipality to the nearest city of 50,000 people or more (Malaria Atlas Project, ${r.annee_reseau}, weighted by WorldPop population). ${number(r.population_plus_60min)} people live more than an hour from a large city.`,
+      ar: `متوسط مدة تنقل سكان كل بلدية إلى أقرب مدينة يفوق عدد سكانها 50 ألف نسمة (Malaria Atlas Project، ${r.annee_reseau}، مرجّح بعدد السكان WorldPop). يعيش ${r.population_plus_60min} شخص على بعد أكثر من ساعة من مدينة كبيرة.`,
+    },
+    readme,
+    categorie_slug: "transport",
+    source_slug: "malaria-atlas-project",
+    licence_code: "ODbL-1.0",
+    licence_details:
+      "Temps de trajet © Malaria Atlas Project (Weiss et al., 2018), CC BY 3.0, adaptés ; population © WorldPop, CC BY 4.0 ; contours © GeoAlgeria (Yasser's studio), ODbL 1.0 ; base publiée sous ODbL 1.0.",
+    url_source: "https://data.malariaatlas.org/",
+    mots_cles: ["transport", "accessibilité", "villes", "temps de trajet", "communes", "isolement", "routes", "Malaria Atlas Project"],
+    frequence_maj: "annuelle",
+    infos_source: {
+      nb_enregistrements: r.nb_communes,
+      annee_reseau: r.annee_reseau,
+      annee_population: r.annee_population,
+      temps_ville_minutes: n.temps_ville_minutes,
+      population_plus_60min: r.population_plus_60min,
+      methode: "Carte Malaria Atlas Project 2015 (≈ 1 km, villes de 50 000 habitants ou plus) moyennée dans chaque commune, pondérée par la population WorldPop (100 m).",
+    },
+  };
+}
+
 // --- Configuration de la publication ------------------------------------------------------------------------------
 
 const jsonCsv = (nom: string): FichierPublie => ({ nom, formats: ["json", "csv"] });
@@ -236,6 +323,20 @@ export const CONFIG = {
       if (r.nb_communes < 1500 || r.nb_lignes["acces-soins-wilayas"] !== 69) throw new Error("Communes ou wilayas manquantes.");
       const t = r.national.temps_voiture_minutes ?? -1;
       if (t <= 0 || t > 120) throw new Error(`Temps moyen en voiture invraisemblable : ${t} min.`);
+      if ((r.part_population_sans_estimation_pct ?? 0) > 5) throw new Error(`Trop de population sans estimation : ${r.part_population_sans_estimation_pct} %.`);
+    },
+  },
+  "acces-villes": {
+    code: "acces-villes",
+    slug: "acces-villes-communes",
+    libelle: "l'accès aux villes",
+    fichiers: [carte("acces-villes-communes"), jsonCsv("acces-villes-communes-tableau"), jsonCsv("acces-villes-wilayas"), jsonCsv("acces-villes-nationale")],
+    champs: champsAccesVilles,
+    resume: (r: RapportAccesVilles) => `${nombre(r.nb_communes)} communes : ${duree(r.national.temps_ville_minutes)} jusqu'à une ville en moyenne, ${nombre(r.population_plus_60min)} personnes à plus d'une heure`,
+    controler: (r: RapportAccesVilles) => {
+      if (r.nb_communes < 1500 || r.nb_lignes["acces-villes-wilayas"] !== 69) throw new Error("Communes ou wilayas manquantes.");
+      const t = r.national.temps_ville_minutes ?? -1;
+      if (t <= 0 || t > 180) throw new Error(`Temps moyen jusqu'à une ville invraisemblable : ${t} min.`);
       if ((r.part_population_sans_estimation_pct ?? 0) > 5) throw new Error(`Trop de population sans estimation : ${r.part_population_sans_estimation_pct} %.`);
     },
   },
