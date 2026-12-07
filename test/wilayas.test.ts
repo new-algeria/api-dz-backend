@@ -99,6 +99,6 @@ describe("chiffres par wilaya", () => {
 
 describe("données non comptées", () => {
   it("écarte la population et les données par commune", () => {
-    expect([...DONNEES_NON_COMPTEES]).toEqual(["population-wilayas", "population-communes", "acces-soins-communes", "antennes-mobiles-algerie", "torcheres-gaz-algerie", "batiments-communes", "climat-futur-wilayas"]);
+    expect([...DONNEES_NON_COMPTEES]).toEqual(["population-wilayas", "population-communes", "acces-soins-communes", "antennes-mobiles-algerie", "torcheres-gaz-algerie", "batiments-communes", "climat-futur-wilayas", "acces-villes-communes", "routes-algerie", "relief-wilayas", "surfaces-brulees-algerie", "sols-wilayas"]);
   });
 });

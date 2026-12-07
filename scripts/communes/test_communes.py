@@ -110,5 +110,14 @@ class TestAccesSoins(unittest.TestCase):
         self.assertEqual(list(cumuls.tranches), [100.0, 0.0, 300.0, 50.0, 0.0])
 
 
+class TestAccesVilles(unittest.TestCase):
+    def test_trois_seuils(self):
+        cumuls = calculer.Cumuls(1, calculer.SEUILS_VILLES)
+        cumuls.ajouter(np.array([100.0, 100.0, 100.0, 100.0]), np.array([1, 1, 1, 1]), np.array([10.0, 45.0, 90.0, 200.0]))
+        m = calculer.metriques_villes(cumuls, [1])
+        self.assertEqual(m["temps_ville_minutes"], 86.2)
+        self.assertEqual((m["part_plus_30min_pct"], m["part_plus_60min_pct"], m["part_plus_120min_pct"]), (75.0, 50.0, 25.0))
+
+
 if __name__ == "__main__":
     unittest.main()

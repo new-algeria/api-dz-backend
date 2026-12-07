@@ -45,6 +45,12 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   // Décomptes déjà faits par commune ou par wilaya (bâtiments) et projections climatiques par wilaya.
   "batiments-communes",
   "climat-futur-wilayas",
+  // Lots 5 et 6 : temps de trajet, longueurs de routes, relief, surfaces brûlées et sols, déjà par commune ou par wilaya.
+  "acces-villes-communes",
+  "routes-algerie",
+  "relief-wilayas",
+  "surfaces-brulees-algerie",
+  "sols-wilayas",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */
