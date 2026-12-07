@@ -4,6 +4,8 @@ import { convertir, lireTable, TYPES_CONTENU, type FormatSortie, type FormatSour
 import { ErreurApi, introuvable } from "./erreurs.js";
 import { ecrireObjet, infosObjet, lienSigne, lireObjet } from "./r2.js";
 import { texteMultilingue } from "./textes.js";
+import { creerDatapackage, creerLicence, creerReadme, cheminFichier, TAILLE_MAX_PAQUET, tailleTotale, VERSION_PAQUET, type DescriptionPaquet } from "./paquet.js";
+import { creerZip, type EntreeZip } from "./zip.js";
 
 /** Durée de validité des liens signés : assez longue pour survivre au cache CDN (60 s) de la redirection. */
 export const DUREE_LIEN = 600;
@@ -99,6 +101,83 @@ export async function lienTelechargement(slug: string, format: FormatSortie | Fo
     const contenu = convertir(await lireSource(source), format, metadonnees);
     await ecrireObjet(cleExport, contenu, TYPES_CONTENU[format], "private, max-age=31536000, immutable");
   }
+  return lienSigne(cleExport, options);
+}
+
+// ---------------------------------------------------------------- Paquet complet (format=package)
+
+/**
+ * URL signée du paquet complet d'une donnée : tous les fichiers d'origine de la version courante, avec
+ * README.md, LICENCE.txt et datapackage.json, dans un zip fabriqué une seule fois par version
+ * (`exports/<slug>/paquet/<empreinte>/`). Jamais pour une donnée non redistribuable (403 de `fichiersDe`).
+ */
+export async function lienPaquetComplet(slug: string): Promise<string> {
+  const { fiche } = await fichiersDe(slug);
+  const ligne = fiche as unknown as Record<string, unknown>;
+  const fichiers = ((ligne.versions as { fichiers?: FichierInterne[] | null } | null)?.fichiers ?? []).filter((fichier) => fichier.cle_stockage);
+  if (fichiers.length === 0) throw introuvable("Fichier");
+  const total = tailleTotale(fichiers.map((fichier) => ({ taille: fichier.taille_octets })));
+  if (total != null && total > TAILLE_MAX_PAQUET) {
+    throw new ErreurApi(413, "package_too_large", "Données trop volumineuses pour un paquet : téléchargez les fichiers un par un.", {
+      taille: total,
+      limite: TAILLE_MAX_PAQUET,
+    });
+  }
+
+  const version = (ligne.versions ?? null) as DescriptionPaquet["version"];
+  const source = (ligne.sources ?? null) as { slug?: string; nom: string; url?: string | null } | null;
+  const licence = (ligne.licences ?? null) as { code: string; nom?: string | null; url?: string | null } | null;
+  const description: DescriptionPaquet = {
+    slug,
+    titre: (ligne.titre ?? null) as Record<string, string> | null,
+    description: (ligne.description ?? null) as Record<string, string> | null,
+    readme: (ligne.readme as string | null) ?? null,
+    source,
+    urlSource: (ligne.url_source as string | null) ?? null,
+    licence: licence ?? (ligne.licence_code ? { code: String(ligne.licence_code) } : null),
+    licenceDetails: (ligne.licence_details as string | null) ?? null,
+    motsCles: (ligne.mots_cles as string[] | null) ?? [],
+    version: version ? { numero: version.numero ?? null, publie_le: version.publie_le ?? null, colonnes: version.colonnes ?? null } : null,
+    fichiers: fichiers.map((fichier) => ({
+      nom: nomFichier(fichier),
+      format: fichier.format,
+      taille: fichier.taille_octets,
+      principal: fichier.principal,
+      source: fichier.sources ?? null,
+      licence_code: fichier.licence_code ?? null,
+    })),
+    urlSite: `${URL_SITE}/datasets/${slug}`,
+    urlApi: `https://api.data-dz.com/v1/datasets/${slug}`,
+  };
+
+  // Les métadonnées font partie de la clé : une correction de titre ou de licence renouvelle le paquet.
+  const { fichiers: _f, ...meta } = description;
+  const cle = createHash("sha256")
+    .update(JSON.stringify({ v: VERSION_PAQUET, meta, fichiers: fichiers.map((fichier) => [nomFichier(fichier), fichier.format, empreinte(fichier)]) }))
+    .digest("hex")
+    .slice(0, 20);
+  const cleExport = `exports/${slug}/paquet/${cle}/${slug}.zip`;
+  const options = { expiration: DUREE_LIEN, nomFichier: `${slug}.zip`, typeContenu: "application/zip" };
+  if (await infosObjet(cleExport)) return lienSigne(cleExport, options);
+
+  const date = new Date();
+  const entrees: EntreeZip[] = [
+    { chemin: `${slug}/README.md`, contenu: creerReadme(description, date) },
+    { chemin: `${slug}/LICENCE.txt`, contenu: creerLicence(description) },
+    { chemin: `${slug}/datapackage.json`, contenu: `${JSON.stringify(creerDatapackage(description, date), null, 2)}\n` },
+  ];
+  let lu = 0;
+  for (const [index, fichier] of fichiers.entries()) {
+    const reponse = await lireObjet(fichier.cle_stockage);
+    if (!reponse) throw introuvable("Fichier");
+    const contenu = new Uint8Array(await reponse.arrayBuffer());
+    lu += contenu.length;
+    if (lu > TAILLE_MAX_PAQUET) {
+      throw new ErreurApi(413, "package_too_large", "Données trop volumineuses pour un paquet : téléchargez les fichiers un par un.", { limite: TAILLE_MAX_PAQUET });
+    }
+    entrees.push({ chemin: `${slug}/${cheminFichier(description.fichiers[index])}`, contenu });
+  }
+  await ecrireObjet(cleExport, creerZip(entrees, date), "application/zip", "private, max-age=31536000, immutable");
   return lienSigne(cleExport, options);
 }
 
