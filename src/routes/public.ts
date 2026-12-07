@@ -50,7 +50,11 @@ routesPubliques.openapi(
     description: "Recherche plein texte, filtres et pagination. Les données masquées ou en brouillon n'apparaissent jamais.",
     request: {
       query: z.object({
-        q: z.string().trim().max(200).optional().openapi({ description: "Recherche : chaque mot (pluriel accepté) doit commencer un mot du titre, de la description ou des mots-clés, ou figurer dans le titre ou la description (fr, en, ar)", example: "pharmacie" }),
+        q: z.string().trim().max(200).optional().openapi({
+          description:
+            "Recherche : chaque mot (ou l'un de ses synonymes, fr / en / ar) doit commencer un mot du titre, de la description, des mots-clés ou de la source ; accents, pluriels et liaisons ignorés. Une wilaya citée (« pharmacies oran ») est retirée des mots et renvoyée dans `recherche.wilaya`.",
+          example: "pharmacies oran",
+        }),
         category: z.string().regex(/^[a-z0-9-]{1,60}$/).optional().openapi({ example: "sante" }),
         source: z.string().regex(/^[a-z0-9-]{1,60}$/).optional().openapi({ example: "geoalgeria" }),
         wilaya: z.string().regex(/^\d{2}$/).optional().openapi({ description: "Code de wilaya (01 à 69)", example: "16" }),
@@ -60,14 +64,26 @@ routesPubliques.openapi(
       }),
     },
     responses: {
-      ...json(z.object({ data: z.array(ResumeDonnee), pagination: Pagination }), "Liste paginée"),
+      ...json(
+        z.object({
+          data: z.array(ResumeDonnee),
+          pagination: Pagination,
+          recherche: z
+            .object({
+              wilaya: z.object({ code: z.string(), nom: z.object({ fr: z.string(), ar: z.string() }) }).nullable(),
+            })
+            .optional()
+            .openapi({ description: "Présent avec `q` : wilaya reconnue dans la recherche (null sinon)" }),
+        }),
+        "Liste paginée"
+      ),
       ...reponsesErreur(400, 429),
     },
   }),
   async (c) => {
-    const { data, pagination } = await listerDonnees(c.req.valid("query"));
+    const { data, pagination, recherche } = await listerDonnees(c.req.valid("query"));
     mettreEnCache(c, "vivant");
-    return c.json({ data: data as z.infer<typeof ResumeDonnee>[], pagination }, 200);
+    return c.json({ data: data as z.infer<typeof ResumeDonnee>[], pagination, ...(recherche ? { recherche } : {}) }, 200);
   }
 );
 
