@@ -2,7 +2,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
 import { lireConfig } from "../config.js";
 import { FORMATS_SORTIE, type FormatSortie } from "./conversion.js";
 import { erreurSupabase, RedirectionDonnee } from "./erreurs.js";
-import { filtresRecherche } from "./recherche.js";
+import { analyserRecherche, correspond, indexerDonnee, type IndexRecherche, type WilayaReconnue } from "./moteur-recherche.js";
 import { supabaseAdmin, supabaseMembre, supabasePublic } from "./supabase.js";
 
 export const URL_SITE = "https://data-dz.com";
@@ -265,11 +265,75 @@ function versResume(ligne: LigneResume) {
   };
 }
 
+// ---------------------------------------------------------------- Recherche
+
+/** Index de recherche des données publiées (titres, descriptions, mots-clés, source, identifiant), gardé 60 s. */
+let indexRecherche: { lu: number; donnees: Promise<{ id: string; index: IndexRecherche }[]> } | null = null;
+const DUREE_INDEX_MS = 60_000;
+
+type LigneIndex = {
+  id: string;
+  slug: string;
+  titre: Record<string, string> | null;
+  description: Record<string, string> | null;
+  mots_cles: string[] | null;
+  sources: { nom: string | null } | null;
+};
+
+async function lireIndexRecherche(): Promise<{ id: string; index: IndexRecherche }[]> {
+  const { data, error } = await supabasePublic()
+    .from("datasets")
+    .select("id, slug, titre, description, mots_cles, sources ( nom )")
+    .eq("statut", "publie");
+  if (error) throw erreurSupabase(error);
+  return ((data ?? []) as unknown as LigneIndex[]).map((ligne) => ({
+    id: ligne.id,
+    index: indexerDonnee([
+      ...Object.values(ligne.titre ?? {}),
+      ...Object.values(ligne.description ?? {}),
+      ...(ligne.mots_cles ?? []),
+      ligne.sources?.nom,
+      ligne.slug,
+    ]),
+  }));
+}
+
+function donneesIndexees() {
+  if (!indexRecherche || Date.now() - indexRecherche.lu > DUREE_INDEX_MS) {
+    const donnees = lireIndexRecherche();
+    indexRecherche = { lu: Date.now(), donnees };
+    donnees.catch(() => {
+      indexRecherche = null;
+    });
+  }
+  return indexRecherche.donnees;
+}
+
+/**
+ * Recherche du catalogue (`src/lib/moteur-recherche.ts`) : identifiants des données qui correspondent
+ * (`null` = aucun filtre de texte) et wilaya reconnue dans la recherche.
+ */
+export async function rechercherIdentifiants(q: string | undefined): Promise<{ ids: string[] | null; wilaya: WilayaReconnue | null }> {
+  const analyse = analyserRecherche(q ?? "");
+  if (analyse.mots.length === 0) return { ids: null, wilaya: analyse.wilaya };
+  const donnees = await donneesIndexees();
+  return { ids: donnees.filter((donnee) => correspond(analyse, donnee.index)).map((donnee) => donnee.id), wilaya: analyse.wilaya };
+}
+
 export async function listerDonnees(filtres: FiltresCatalogue) {
   const debut = (filtres.page - 1) * filtres.limit;
+  const recherche = await rechercherIdentifiants(filtres.q);
+  const pagination = (total: number) => ({
+    page: filtres.page,
+    limit: filtres.limit,
+    total,
+    pages: Math.max(1, Math.ceil(total / filtres.limit)),
+  });
+  const infosRecherche = filtres.q?.trim() ? { recherche: { wilaya: recherche.wilaya } } : {};
+  if (recherche.ids?.length === 0) return { data: [], pagination: pagination(0), ...infosRecherche };
   const { lignes, total } = await avecColonnesRecentes(COLONNES_RESUME, async (select) => {
     let requete = supabasePublic().from("datasets").select(select, { count: "exact" }).eq("statut", "publie");
-    for (const filtre of filtresRecherche(filtres.q ?? "")) requete = requete.or(filtre);
+    if (recherche.ids) requete = requete.in("id", recherche.ids);
     if (filtres.category) requete = requete.eq("categorie_slug", filtres.category);
     if (filtres.wilaya) requete = requete.contains("wilayas", [filtres.wilaya]);
     if (filtres.source) {
@@ -283,15 +347,7 @@ export async function listerDonnees(filtres: FiltresCatalogue) {
     return { data: { lignes: (data ?? []) as unknown as LigneResume[], total: count ?? 0 }, error };
   });
 
-  return {
-    data: lignes.map(versResume),
-    pagination: {
-      page: filtres.page,
-      limit: filtres.limit,
-      total,
-      pages: Math.max(1, Math.ceil(total / filtres.limit)),
-    },
-  };
+  return { data: lignes.map(versResume), pagination: pagination(total), ...infosRecherche };
 }
 
 // ---------------------------------------------------------------- Fiche
