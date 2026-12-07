@@ -107,7 +107,7 @@ export function champs(r: RapportRoutes) {
     infos_source: {
       producteur: "Contributeurs OpenStreetMap",
       date_extrait: r.date_extrait,
-      nb_indicateurs: 7,
+      nb_enregistrements: Math.round(r.routes_km),
       unite: "km",
       methode: "Longueur des voies highway d'OpenStreetMap, rangées par commune (milieu de chaque tronçon)",
     },
