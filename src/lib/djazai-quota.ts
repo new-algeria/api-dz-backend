@@ -75,7 +75,7 @@ export async function obtenirQuotaDjazAI(userId: string, isAdmin: boolean, conso
     resets_at: ligne.reinitialisation,
   };
   if (consommer && !ligne.autorise) {
-    throw new ErreurApi(429, "assistant_daily_limit", "Vous avez utilisé vos 5 questions DjazAI pour aujourd’hui.", {
+    throw new ErreurApi(429, "assistant_daily_limit", `Vous avez utilisé vos ${quota.daily_limit} questions DjazAI pour aujourd’hui.`, {
       daily_limit: quota.daily_limit,
       remaining: quota.remaining,
       resets_at: quota.resets_at,
