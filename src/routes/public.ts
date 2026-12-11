@@ -12,6 +12,7 @@ import {
 } from "../lib/catalogue.js";
 import { colonnesDe, FORMATS_SORTIE, lignesAPlat } from "../lib/conversion.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
+import { filtrerLignes, LONGUEUR_MAX_RECHERCHE_LIGNES, trierLignes } from "../lib/lignes.js";
 import { lienPaquetComplet, lienTelechargement, lireTableDonnee } from "../lib/fichiers.js";
 import { chargerChiffresWilayas, codeWilaya, rangDe } from "../lib/wilayas.js";
 import { langueApercu, pageIntrouvable, pagePartage, type FicheApercu } from "../lib/partage.js";
@@ -133,6 +134,8 @@ routesPubliques.openapi(
 
 const Ligne = z.record(z.string(), z.unknown()).openapi("Ligne");
 
+const champsDemandes = (fields: string | undefined) => fields?.split(",");
+
 routesPubliques.openapi(
   createRoute({
     method: "get",
@@ -154,6 +157,12 @@ routesPubliques.openapi(
           .optional()
           .openapi({ description: "Colonnes à garder, séparées par des virgules", example: "name,wilaya_code,lat,lng" }),
         wilaya: z.string().regex(/^\d{2}$/).optional().openapi({ description: "Filtre sur la colonne `wilaya_code`", example: "16" }),
+        q: z.string().trim().max(LONGUEUR_MAX_RECHERCHE_LIGNES).optional().openapi({
+          description: "Recherche dans toutes les colonnes (chaque mot doit apparaître ; casse et accents ignorés)",
+          example: "pharmacie oran",
+        }),
+        sort: z.string().regex(/^[^,]{1,120}$/).optional().openapi({ description: "Colonne de tri (nombres par valeur, vides à la fin)", example: "nom" }),
+        order: z.enum(["asc", "desc"]).default("asc"),
         geometry: z.enum(["none", "wkt"]).default("none"),
       }),
     },
@@ -163,7 +172,8 @@ routesPubliques.openapi(
           fichier: z.string(),
           colonnes: z.array(z.string()),
           data: z.array(Ligne),
-          pagination: z.object({ offset: z.number(), limit: z.number(), total: z.number() }),
+          pagination: z.object({ offset: z.number(), limit: z.number(), total: z.number(), total_fichier: z.number() }),
+          filtres: z.object({ q: z.string().nullable(), sort: z.string().nullable(), order: z.enum(["asc", "desc"]) }),
         }),
         "Enregistrements"
       ),
@@ -172,17 +182,26 @@ routesPubliques.openapi(
   }),
   async (c) => {
     const { slug } = c.req.valid("param");
-    const { file, offset, limit, fields, wilaya, geometry } = c.req.valid("query");
+    const { file, offset, limit, fields, wilaya, q, sort, order, geometry } = c.req.valid("query");
     const { nom, table } = await lireTableDonnee(slug, file);
 
     let lignes = geometry === "wkt" ? lignesAPlat(table) : lignesAPlat({ ...table, geometries: table.geometries?.map((g) => (g?.type === "Point" ? g : null)) ?? null });
+    const colonnes = champsDemandes(fields) ?? colonnesDe(lignes.slice(0, 1000));
+    const totalFichier = lignes.length;
     if (wilaya) lignes = lignes.filter((ligne) => String(ligne.wilaya_code ?? "").padStart(2, "0") === wilaya);
+    lignes = trierLignes(filtrerLignes(lignes, q), sort, order);
     const total = lignes.length;
     let page = lignes.slice(offset, offset + limit);
-    const champs = fields?.split(",");
+    const champs = champsDemandes(fields);
     if (champs) page = page.map((ligne) => Object.fromEntries(champs.filter((champ) => champ in ligne).map((champ) => [champ, ligne[champ]])));
 
-    const corps = { fichier: nom, colonnes: champs ?? colonnesDe(lignes.slice(0, 1000)), data: page, pagination: { offset, limit, total } };
+    const corps = {
+      fichier: nom,
+      colonnes,
+      data: page,
+      pagination: { offset, limit, total, total_fichier: totalFichier },
+      filtres: { q: q || null, sort: sort ?? null, order },
+    };
     if (Buffer.byteLength(JSON.stringify(corps)) > TAILLE_MAX_REPONSE) {
       throw new ErreurApi(413, "response_too_large", "Réponse trop volumineuse : réduisez `limit`, choisissez des `fields` ou utilisez `/download`.");
     }
