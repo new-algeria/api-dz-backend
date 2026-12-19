@@ -51,6 +51,8 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   "relief-wilayas",
   "surfaces-brulees-algerie",
   "sols-wilayas",
+  // Lignes de métro, de tramway et de téléphérique : des tracés, pas un inventaire de lieux.
+  "transports-urbains-algerie",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */
