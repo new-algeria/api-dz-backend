@@ -486,18 +486,26 @@ export async function chargerStatistiques() {
   const [{ data, error }, membres] = await Promise.all([
     supabasePublic()
       .from("datasets")
-      .select("categorie_slug, versions!datasets_version_courante_fk ( nb_lignes )")
+      .select("categorie_slug, nb_vues, nb_telechargements, versions!datasets_version_courante_fk ( nb_lignes )")
       .eq("statut", "publie"),
     supabasePublic().from("profils").select("id", { count: "exact", head: true }),
   ]);
   if (error) throw erreurSupabase(error);
   if (membres.error) throw erreurSupabase(membres.error);
-  const lignes = (data ?? []) as unknown as { categorie_slug: string | null; versions: { nb_lignes: number | null } | null }[];
+  const lignes = (data ?? []) as unknown as {
+    categorie_slug: string | null;
+    nb_vues: number | null;
+    nb_telechargements: number | null;
+    versions: { nb_lignes: number | null } | null;
+  }[];
   return {
     nb_donnees: lignes.length,
     nb_categories: new Set(lignes.map((ligne) => ligne.categorie_slug).filter(Boolean)).size,
     total_lignes: lignes.reduce((total, ligne) => total + (ligne.versions?.nb_lignes ?? 0), 0),
     nb_membres: membres.count ?? 0,
+    // Compteurs cumulés des données publiées (site et API publique confondus).
+    nb_vues: lignes.reduce((total, ligne) => total + (ligne.nb_vues ?? 0), 0),
+    nb_telechargements: lignes.reduce((total, ligne) => total + (ligne.nb_telechargements ?? 0), 0),
   };
 }
 
