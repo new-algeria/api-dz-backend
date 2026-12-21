@@ -53,6 +53,9 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   "sols-wilayas",
   // Lignes de métro, de tramway et de téléphérique : des tracés, pas un inventaire de lieux.
   "transports-urbains-algerie",
+  // Une ligne par wilaya (heures de prière, réserves d'eau GRACE) : des mesures, pas un inventaire de lieux.
+  "horaires-priere-ramadan",
+  "reserves-eau-grace",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */
