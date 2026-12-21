@@ -597,7 +597,16 @@ routesPubliques.openapi(
     summary: "Chiffres du catalogue",
     responses: {
       ...json(
-        z.object({ nb_donnees: z.number(), nb_categories: z.number(), total_lignes: z.number(), nb_membres: z.number() }),
+        z.object({
+          nb_donnees: z.number(),
+          nb_categories: z.number(),
+          total_lignes: z.number(),
+          nb_membres: z.number(),
+          nb_vues: z.number().openapi({ description: "Vues des fiches des données publiées, depuis le début du suivi" }),
+          nb_telechargements: z
+            .number()
+            .openapi({ description: "Téléchargements des données publiées (site et API), depuis le début du suivi" }),
+        }),
         "Statistiques"
       ),
       ...reponsesErreur(429),
