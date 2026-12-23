@@ -13,7 +13,8 @@ import { texteDans } from "./langue.js";
 type Ligne = Record<string, unknown>;
 
 export const TAILLE_MAX_RESULTAT = 6000;
-const LIGNES_MAX = 20;
+/** Assez pour une série annuelle entière (1960 → aujourd'hui) : une série coupée donne envie au modèle de combler les trous. */
+const LIGNES_MAX = 80;
 const VALEURS_LISTEES = 45;
 
 export interface DefinitionOutil {
@@ -95,7 +96,7 @@ export const OUTILS: DefinitionOutil[] = [
         colonnes: { type: "array", items: { type: "string" }, description: "Avec « lister » : colonnes à renvoyer (8 au plus) ; vide = les premières utiles" },
         trier_par: texteOuNull("Colonne de tri avec « lister » ; un regroupement est trié par sa valeur"),
         ordre: { type: "string", enum: ["croissant", "decroissant"] },
-        limite: { type: "integer", description: `Nombre de résultats (1 à ${LIGNES_MAX})` },
+        limite: { type: "integer", description: `Nombre de résultats (1 à ${LIGNES_MAX}) : 5 à 10 pour un classement, 80 avec 2 ou 3 colonnes pour une série par année` },
       },
       required: ["slug", "fichier", "wilaya", "filtres", "calcul", "colonne", "grouper_par", "colonnes", "trier_par", "ordre", "limite"],
       additionalProperties: false,
@@ -261,7 +262,8 @@ export function executerRequete(toutes: Ligne[], requete: Requete): Record<strin
   const resultats = lignes.slice(0, limite).map((ligne) =>
     Object.fromEntries(gardees.filter((nom) => !vide(ligne[nom])).map((nom) => [nom, typeof ligne[nom] === "number" ? ligne[nom] : texteDe(ligne[nom]).slice(0, 160)]))
   );
-  return { ...base, resultats };
+  const manquantes = lignes.length - resultats.length;
+  return { ...base, ...(manquantes > 0 ? { lignes_non_montrees: manquantes, consigne: "N'invente pas les lignes non montrées : filtre ou augmente la limite." } : {}), resultats };
 }
 
 /** Colonnes d'un fichier : valeurs possibles d'une catégorie, bornes d'un nombre, sinon un exemple. */
@@ -292,15 +294,24 @@ const infosCouverture = (donnee: DonneeDjazAI) => {
   };
 };
 
-/** Début du texte de présentation, sans la première ligne de titre ni les liens d'images. */
-const extraitReadme = (readme: string | null) =>
-  (readme ?? "")
+/** Phrases qui disent comment lire la donnée : elles passent avant la suite du texte, même en bas de page. */
+const MOTIF_LIMITES = /limite|attention|à savoir|couvr|estim|approximat|incompl|provisoire|baisse|creux|ne (?:dit|mesure|permet|remplace|compte)|jamais|à distinguer/i;
+
+/** Début du texte de présentation puis ses mises en garde, sans titre ni liens. */
+export function extraitReadme(readme: string | null): string {
+  const texte = (readme ?? "")
     .replace(/^#\s.*$/m, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/\n{2,}/g, "\n")
-    .trim()
-    .slice(0, 1500);
+    .trim();
+  const debut = texte.slice(0, 1200);
+  const limites = texte
+    .slice(1200)
+    .split("\n")
+    .filter((ligne) => !/^[#|]/.test(ligne) && MOTIF_LIMITES.test(ligne));
+  return [debut, ...limites].join("\n").slice(0, 2400);
+}
 
 async function lireFiche(acces: AccesDonnees, donnee: DonneeDjazAI, fichier: string | null) {
   const [readme, table] = await Promise.all([acces.readme(donnee.slug), donnee.diffusion_restreinte ? null : acces.lignes(donnee.slug, fichier ?? undefined)]);

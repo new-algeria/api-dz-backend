@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccesDonnees, DonneeDjazAI } from "../src/lib/djazai/acces.js";
-import { demanderAuModele, donneesProches, nettoyerMarkdown, OUTILS_MAX, resumeCatalogue } from "../src/lib/djazai/conversation.js";
+import { chiffresSansSource, citerUneFois, demanderAuModele, donneesProches, nettoyerMarkdown, OUTILS_MAX, resumeCatalogue } from "../src/lib/djazai/conversation.js";
 import { coutDe, lireReponse, type AppelerModele, type ReponseModele } from "../src/lib/djazai/fournisseur.js";
 import { cleMemoire, encoreValable, estMemorisable, versionsDe } from "../src/lib/djazai/memoire.js";
-import { codeDepuisTexte, decrireColonnes, executerOutil, executerRequete, lireRequete, nombreDe, OUTILS, resultatBorne, TAILLE_MAX_RESULTAT } from "../src/lib/djazai/outils.js";
+import { codeDepuisTexte, decrireColonnes, executerOutil, executerRequete, extraitReadme, lireRequete, nombreDe, OUTILS, resultatBorne, TAILLE_MAX_RESULTAT } from "../src/lib/djazai/outils.js";
 import type { Config } from "../src/config.js";
 
 const lignes = [
@@ -31,10 +31,12 @@ describe("DjazAI : interroger un fichier", () => {
     expect(requete({ calcul: "somme", colonne: "eleves", wilaya: "Alger" })).toMatchObject({ valeur: null });
   });
 
-  it("liste, trie et choisit les colonnes, 20 lignes au plus", () => {
+  it("liste, trie et choisit les colonnes, 80 lignes au plus", () => {
     expect(requete({ calcul: "lister", colonnes: ["nom"], trier_par: "eleves", ordre: "decroissant", limite: 1 })).toMatchObject({ resultats: [{ nom: "Lycée Ibn Khaldoun" }] });
     const beaucoup = Array.from({ length: 100 }, (_, i) => ({ n: i }));
-    expect((executerRequete(beaucoup, lireRequete({ calcul: "lister", limite: 500 })).resultats as unknown[]).length).toBe(20);
+    const coupe = executerRequete(beaucoup, lireRequete({ calcul: "lister", limite: 500 }));
+    expect((coupe.resultats as unknown[]).length).toBe(80);
+    expect(coupe.lignes_non_montrees).toBe(20);
   });
 
   it("aide le modèle à se corriger", () => {
@@ -140,6 +142,44 @@ describe("DjazAI : conversation avec le modèle", () => {
     expect(resultat.outils).toHaveLength(OUTILS_MAX);
     // Rien de cité : les données lues par les outils servent de sources.
     expect(resultat.slugs).toEqual(["ecoles"]);
+  });
+
+  it("redemande une fois une réponse aux caractères abîmés", async () => {
+    const appeler = vi.fn<AppelerModele>()
+      .mockResolvedValueOnce(final({ answer_markdown: "En 2000 : 愚 ans" }))
+      .mockResolvedValueOnce(final({ answer_markdown: "En 2000 : 9 ans" }));
+    const resultat = await demanderAuModele(acces, appeler, { question: "?", historique: [], slugsPrecedents: [] });
+    expect(resultat.markdown).toBe("En 2000 : 9 ans");
+    expect(appeler.mock.calls[1][0].sansOutil).toBe(true);
+  });
+
+  it("repère un chiffre absent de ce qui a été lu et le fait corriger", async () => {
+    expect(chiffresSansSource("1,24 million en 2022, soit 1 188 803 t et 26,7 °C", '{"a":1240230,"annee":2022,"t":1188803,"tmoy":26.66}')).toEqual([]);
+    expect(chiffresSansSource("70,1 ans en 2000 et 2001", '{"annee":2000,"valeur":70.6}')).toEqual([70.1, 2001]);
+    const appeler = vi.fn<AppelerModele>()
+      .mockResolvedValueOnce(final({ answer_markdown: "Il y a 987 écoles." }))
+      .mockResolvedValueOnce(final({ answer_markdown: "Je ne sais pas." }));
+    const resultat = await demanderAuModele(acces, appeler, { question: "?", historique: [], slugsPrecedents: [] });
+    expect(resultat.markdown).toBe("Je ne sais pas.");
+    expect(String(appeler.mock.calls[1][0].echange.at(-1)!.content)).toContain("987");
+  });
+
+  it("montre des images quand plusieurs données sont présentées, et précise la langue", async () => {
+    const appeler = vi.fn<AppelerModele>().mockResolvedValue(final({ answer_markdown: "أ [[ecoles]] ب [[temperatures-wilayas]]" }));
+    const resultat = await demanderAuModele(acces, appeler, { question: "ما هي البيانات؟", historique: [], slugsPrecedents: [] });
+    expect(resultat.images).toEqual(["ecoles", "temperatures-wilayas"]);
+    expect(String(appeler.mock.calls[0][0].echange.at(-1)!.content)).toContain("Langue de ta réponse : arabe");
+  });
+
+  it("ne répète pas un lien en fin de phrase, mais garde celui qui fait partie de la phrase", () => {
+    expect(citerUneFois("Un. [[a]] Deux. [[a]]\n| x | y. [[a]] |")).toBe("Un. [[a]] Deux.\n| x | y. |");
+    expect(citerUneFois("Un. [[a]] Commence par [[a]] puis [[b]]")).toBe("Un. [[a]] Commence par [[a]] puis [[b]]");
+  });
+
+  it("garde les mises en garde du bas d'une fiche", () => {
+    const extrait = extraitReadme(`# T\n${"Présentation. ".repeat(120)}\n### Fichiers\n- rien\n- La baisse de 2022 vient de la couverture.`);
+    expect(extrait).toContain("La baisse de 2022");
+    expect(extrait).not.toContain("- rien");
   });
 
   it("refuse une réponse illisible", async () => {
