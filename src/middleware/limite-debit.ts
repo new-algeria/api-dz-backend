@@ -14,7 +14,8 @@ export const LIMITES = {
   donnees: { requetes: 30, fenetre: 60 },
   telechargement: { requetes: 30, fenetre: 60 },
   admin: { requetes: 60, fenetre: 60 },
-  assistant: { requetes: 10, fenetre: 60 },
+  // Une adresse IP est souvent partagée (réseau mobile, campus) : le coût, lui, est tenu par le budget et le quota par membre.
+  assistant: { requetes: 30, fenetre: 60 },
   compte: { requetes: 10, fenetre: 60 },
 } as const;
 

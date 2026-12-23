@@ -227,7 +227,7 @@ routesAssistant.openapi(
     summary: "Interroger DjazAI sur les données de data-dz",
     description:
       "Les questions simples (« combien de pharmacies à Oran ») sont calculées sans IA, sans compte et sans consommer de question. " +
-      "Les autres demandent un compte data-dz (sinon 401 `assistant_login_required`) ; tout est réservé à l'équipe tant que `DJAZAI_ACCES` vaut `equipe`. Elles passent par un modèle qui lit, filtre et calcule dans les fichiers du catalogue. " +
+      "Les autres demandent un compte data-dz (sinon 401 `assistant_login_required`) ; tout est réservé à l'équipe si `DJAZAI_ACCES` vaut `equipe`. Elles passent par un modèle qui lit, filtre et calcule dans les fichiers du catalogue. " +
       "Budget mensuel plafonné : au-delà, 503 `assistant_budget_reached` avec la date de reprise dans `details.resets_at`.",
     request: {
       body: {

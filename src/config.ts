@@ -36,8 +36,8 @@ const schemaEnv = z.object({
   DJAZAI_PRIX_SORTIE: z.coerce.number().min(0).default(0.5),
   // Dépense maximale par mois civil (heure d'Alger), en dollars. Au-delà : message « limite financière ».
   DJAZAI_BUDGET_MENSUEL: z.coerce.number().min(0).default(5),
-  // « equipe » : administrateurs et permission `djazai.illimite` seulement ; « membres » : tous les membres connectés.
-  DJAZAI_ACCES: z.enum(["equipe", "membres"]).default("equipe"),
+  // « membres » : ouvert à tous (visiteurs : questions simples seulement) ; « equipe » : refermé, sauf administrateurs et permission `djazai.illimite`.
+  DJAZAI_ACCES: z.enum(["equipe", "membres"]).default("membres"),
 
   // Email à l'équipe pour chaque nouvelle inscription (data-dz et New Algeria). Sans clé Resend : rien n'est envoyé.
   RESEND_API_KEY: z.string().min(1).optional(),

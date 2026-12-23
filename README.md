@@ -40,8 +40,8 @@ npm run typecheck
 | `…/download?format=package` et `…/download-link?format=package` | **Paquet complet** : zip de tous les fichiers d'origine de la version (`<slug>/data/…`) avec `README.md` (source, licence, mentions obligatoires, readme de la fiche), `LICENCE.txt` et `datapackage.json` (Frictionless). Fabriqué une fois par version dans `exports/<slug>/paquet/<empreinte>/`, puis lien signé ; un seul téléchargement compté (format `package`). 413 `package_too_large` au-delà de 200 Mo de fichiers, 403 pour une donnée non redistribuable | comme ci-dessus | 30/min |
 | `GET /v1/categories`, `/v1/licences`, `/v1/sources`, `/v1/stats` | Référentiels. `/v1/stats` : données publiées, catégories, lignes, membres inscrits, vues et téléchargements cumulés des données publiées (site et API, `nb_vues`, `nb_telechargements` ; lus aussi par les cartes des projets de New Algeria) | 1 h | 120/min |
 | `GET /v1/wilayas`, `/v1/wilayas/{code}` | Chiffres par wilaya : nombre de lieux de chaque donnée dans les 69 wilayas, population, rangs (page « Ma wilaya en chiffres » du site) | 6 h (30 s si partiel) | 120/min |
-| `GET /v1/assistant/quota` | Quota quotidien DjazAI du compte connecté | aucun | 10/min/IP |
-| `POST /v1/assistant/query` | DjazAI : réponse Markdown, images et sources, calculée sur les fichiers du catalogue (sans compte pour les questions simples) | aucun | 10/min/IP |
+| `GET /v1/assistant/quota` | Quota quotidien DjazAI du compte connecté | aucun | 30/min/IP |
+| `POST /v1/assistant/query` | DjazAI : réponse Markdown, images et sources, calculée sur les fichiers du catalogue (sans compte pour les questions simples) | aucun | 30/min/IP |
 | `POST /v1/members/registered` | Signale une nouvelle inscription à l'équipe par email (data-dz et New Algeria, connexion requise) | aucun | 10/min/IP |
 | `/v1/admin/*` | Administration (voir plus bas) | aucun | 60/min |
 
@@ -67,9 +67,9 @@ Les réponses servies par le CDN ne comptent pas dans les limites. Les erreurs s
 
 **Budget** (`budget.ts`) : `DJAZAI_BUDGET_MENSUEL` dollars par mois civil (heure d'Alger, 5 par défaut). Chaque question réserve 0,02 $ dans Supabase avant l'appel, puis la réserve est corrigée avec le coût réel. Au-delà du plafond, ou si OpenAI refuse pour cause de limite de dépense ou de crédit : 503 `assistant_budget_reached` avec la date de reprise. Si le compteur est indisponible, aucun appel payant ne part. Régler aussi une limite ferme chez OpenAI (Project settings → Limits) : c'est le second garde-fou.
 
-**Quota** : 5 questions au modèle par jour (heure d'Alger), 10 avec une école ; aucun pour les administrateurs et la permission `djazai.illimite`. Limite de débit de 10 requêtes par minute et par IP.
+**Quota** : 5 questions au modèle par jour (heure d'Alger), 10 avec une école ; aucun pour les administrateurs et la permission `djazai.illimite`. Limite de débit de 30 requêtes par minute et par IP (une adresse est souvent partagée : réseau mobile, campus).
 
-**Accès** : `DJAZAI_ACCES=equipe` (défaut) réserve DjazAI aux administrateurs et à la permission `djazai.illimite` ; `membres` l'ouvre à tous les comptes et, pour les questions simples, aux visiteurs.
+**Accès** : ouvert à tous par défaut (`DJAZAI_ACCES=membres`) : tous les comptes et, pour les questions simples, les visiteurs. `DJAZAI_ACCES=equipe` le referme en urgence (administrateurs et permission `djazai.illimite` seulement).
 
 **Changer de modèle** : tout passe par `fournisseur.ts`, au format de l'API Responses (`store: false`), servi aussi par Ollama et vLLM. `DJAZAI_MODEL` suffit pour un autre modèle OpenAI ; pour un autre serveur, `DJAZAI_URL`, `DJAZAI_CLE`, `DJAZAI_EFFORT=aucun` si le modèle ne raisonne pas, et les prix `DJAZAI_PRIX_*` (0 pour un serveur à nous). La clé OpenAI n'est jamais envoyée à une autre adresse.
 
