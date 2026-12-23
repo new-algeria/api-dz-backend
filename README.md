@@ -61,6 +61,10 @@ Les routes DjazAI nécessitent `Authorization: Bearer <jeton de session Supabase
 2. **Mémoire commune** (`memoire.ts`) : réponse déjà donnée à la même question, gardée 7 jours tant que les données citées n'ont pas changé. Gratuit, hors quota.
 3. **Modèle** (`conversation.ts`) : il choisit parmi 3 outils (`outils.ts` : `lire_fiche`, `chiffres_wilayas`, `interroger_fichier`), 3 appels au plus ; c'est notre code qui lit, filtre et calcule sur toutes les lignes, le modèle rédige.
 
+**Contrôle de la réponse** (`conversation.ts`) : un chiffre absent de tout ce que le modèle a lu (`chiffresSansSource()`) ou un caractère abîmé renvoie la réponse au modèle, une fois, pour correction. Une réponse encore illisible devient une erreur.
+
+**Erreurs du fournisseur** : `details` donne son statut, son code et le modèle, jamais la clé. Clé refusée : 503 `assistant_unconfigured` ; modèle ou requête refusés : 502 `assistant_provider_error`.
+
 **Budget** (`budget.ts`) : `DJAZAI_BUDGET_MENSUEL` dollars par mois civil (heure d'Alger, 5 par défaut). Chaque question réserve 0,02 $ dans Supabase avant l'appel, puis la réserve est corrigée avec le coût réel. Au-delà du plafond, ou si OpenAI refuse pour cause de limite de dépense ou de crédit : 503 `assistant_budget_reached` avec la date de reprise. Si le compteur est indisponible, aucun appel payant ne part. Régler aussi une limite ferme chez OpenAI (Project settings → Limits) : c'est le second garde-fou.
 
 **Quota** : 5 questions au modèle par jour (heure d'Alger), 10 avec une école ; aucun pour les administrateurs et la permission `djazai.illimite`. Limite de débit de 10 requêtes par minute et par IP.

@@ -11,7 +11,7 @@ import type { LangueDjazAI } from "./langue.js";
  */
 
 /** À augmenter quand les instructions ou les outils changent : les anciennes réponses sont alors ignorées. */
-export const VERSION_REPONSES = 1;
+export const VERSION_REPONSES = 2;
 const DUREE_MS = 7 * 24 * 3600 * 1000;
 
 export interface ReponseGardee {

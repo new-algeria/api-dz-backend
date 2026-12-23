@@ -1,6 +1,6 @@
 import { lireConfig } from "../../src/config.js";
 import { repondreSansModele } from "../../src/lib/djazai/chiffres.js";
-import { demanderAuModele } from "../../src/lib/djazai/conversation.js";
+import { chiffresSansSource, demanderAuModele } from "../../src/lib/djazai/conversation.js";
 import { appelerFournisseur, coutDe } from "../../src/lib/djazai/fournisseur.js";
 import { accesPublic } from "./acces-public.js";
 import { QUESTIONS, type QuestionEvaluee } from "./questions.js";
@@ -21,7 +21,9 @@ function defauts(attendu: QuestionEvaluee, mode: string, reponse: { markdown: st
   const liste: string[] = [];
   if (mode !== attendu.mode) liste.push(`mode ${mode} au lieu de ${attendu.mode}`);
   if (!reponse) return liste;
-  if (attendu.slugs?.some((slug) => publiees.has(slug)) && !attendu.slugs.some((slug) => reponse.slugs.includes(slug))) liste.push(`source attendue : ${attendu.slugs.join(" ou ")}`);
+  // Donnée attendue pas encore publiée : rien à contrôler de plus.
+  if (attendu.slugs && !attendu.slugs.some((slug) => publiees.has(slug))) return liste;
+  if (attendu.slugs && !attendu.slugs.some((slug) => reponse.slugs.includes(slug))) liste.push(`source attendue : ${attendu.slugs.join(" ou ")}`);
   for (const motif of attendu.contient ?? []) if (!motif.test(reponse.markdown)) liste.push(`absent : ${motif}`);
   for (const motif of attendu.sans ?? []) if (motif.test(reponse.markdown)) liste.push(`interdit : ${motif}`);
   if (attendu.image && reponse.images.length === 0) liste.push("aucune image");
@@ -32,7 +34,8 @@ const publiees = new Set((await accesPublic.catalogue()).map((donnee) => donnee.
 const choisies = QUESTIONS.filter((q) => !filtre || q.question.toLowerCase().includes(filtre));
 let total = 0;
 let ecarts = 0;
-for (const attendu of choisies) {
+
+async function poser(attendu: QuestionEvaluee): Promise<void> {
   const debut = Date.now();
   const directe = await repondreSansModele(attendu.question, undefined, accesPublic);
   let liste: string[];
@@ -42,8 +45,8 @@ for (const attendu of choisies) {
     detail = directe?.markdown.slice(0, 160).replace(/\n+/g, " ⏎ ") ?? "(au modèle)";
   } else {
     if (total > PLAFOND_ESSAI) {
-      console.log(`Arrêt : ${PLAFOND_ESSAI} $ dépensés.`);
-      break;
+      console.log(`– ${attendu.question}\n  non posée : ${PLAFOND_ESSAI} $ dépensés`);
+      return;
     }
     let cout = 0;
     try {
@@ -51,7 +54,9 @@ for (const attendu of choisies) {
         cout += coutDe(usage, lireConfig());
       });
       liste = defauts(attendu, "modele", r);
-      detail = `${r.markdown}\n  ${r.outils.map((outil) => `${outil.nom}(${outil.arguments})`).join("\n  ")}\n  sources ${r.slugs.join(", ")} · images ${r.images.join(", ")} · ${cout.toFixed(5)} $ · ${((Date.now() - debut) / 1000).toFixed(1)} s`;
+      detail = `${r.markdown}\n  ${r.outils.map((outil) => `${outil.nom}(${outil.arguments}) → ${outil.resultat.slice(0, 200)}`).join("\n  ")}\n  sources ${r.slugs.join(", ")} · images ${r.images.join(", ")} · ${r.usage.entree} (${r.usage.cache} en cache) + ${r.usage.sortie} jetons · ${cout.toFixed(5)} $ · ${((Date.now() - debut) / 1000).toFixed(1)} s`;
+      const aRelire = chiffresSansSource(r.markdown, attendu.question + r.outils.map((outil) => outil.resultat).join(" "));
+      if (aRelire.length > 0) detail += `\n  chiffres à relire : ${aRelire.join(", ")}`;
     } catch (erreur) {
       liste = [`erreur ${(erreur as { code?: string }).code ?? erreur}`];
     }
@@ -60,4 +65,10 @@ for (const attendu of choisies) {
   if (liste.length > 0) ecarts++;
   console.log(`${liste.length === 0 ? "✓" : "✗"} ${attendu.question}\n  ${detail}${liste.length > 0 ? `\n  → ${liste.join(" ; ")}` : ""}`);
 }
+
+// Quatre questions à la fois : l'essai complet tient en une à deux minutes.
+const file = [...choisies];
+await Promise.all(Array.from({ length: 4 }, async () => {
+  for (let attendu = file.shift(); attendu; attendu = file.shift()) await poser(attendu);
+}));
 console.log(`\n${choisies.length - ecarts} / ${choisies.length} conformes · ${total.toFixed(4)} $`);

@@ -138,6 +138,14 @@ describe("DjazAI : POST /v1/assistant/query", () => {
     }
   });
 
+  it("dit que la clé est refusée, avec la cause mais sans secret", async () => {
+    decor({ modele: () => json({ error: { code: "invalid_api_key", message: "Incorrect API key: cle-de-test" } }, 401) });
+    const reponse = await demander(OUVERTE);
+    const texte = await reponse.text();
+    expect(JSON.parse(texte)).toMatchObject({ code: "assistant_unconfigured", details: { fournisseur: 401, code: "invalid_api_key" } });
+    expect(texte).not.toContain("cle-de-test");
+  });
+
   it("garde la réserve quand le modèle ne répond pas à temps : l'appel a pu être facturé", async () => {
     decor({ modele: () => { throw Object.assign(new Error("trop long"), { name: "TimeoutError" }); } });
     expect((await demander(OUVERTE)).status).toBe(504);

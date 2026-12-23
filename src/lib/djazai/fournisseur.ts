@@ -124,8 +124,13 @@ export const appelerFournisseur: AppelerModele = async ({ instructions, echange,
     const code = `${probleme?.code ?? ""} ${probleme?.type ?? ""}`;
     console.error("DjazAI : le fournisseur a répondu", reponse.status, code.trim(), reponse.headers.get("x-request-id") ?? "");
     if (CODES_BUDGET.test(code)) throw budgetAtteint();
+    // Cause renvoyée sans aucun secret : statut et code du fournisseur, pour savoir quoi régler sans lire les journaux.
+    const details = { fournisseur: reponse.status, code: String(probleme?.code ?? probleme?.type ?? "") || null, modele: config.DJAZAI_MODEL };
+    if (reponse.status === 401 || reponse.status === 403) {
+      throw new ErreurApi(503, "assistant_unconfigured", "Le fournisseur d’IA refuse la clé de DjazAI (OPENAI_API_KEY) : clé invalide, supprimée ou aux droits insuffisants.", details);
+    }
     if (reponse.status === 429) throw new ErreurApi(503, "assistant_capacity", "DjazAI est momentanément indisponible. Réessaie dans un instant.");
-    throw new ErreurApi(502, "assistant_provider_error", "Le service DjazAI est temporairement indisponible.");
+    throw new ErreurApi(502, "assistant_provider_error", "Le service DjazAI est temporairement indisponible.", details);
   }
   const corps = await reponse.json().catch(() => null);
   if (!corps) throw new ErreurApi(502, "assistant_invalid_response", "DjazAI a reçu une réponse illisible du fournisseur.");
