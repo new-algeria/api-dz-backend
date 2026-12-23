@@ -24,6 +24,20 @@ const schemaEnv = z.object({
 
   OPENAI_API_KEY: z.string().min(1).optional(),
   DJAZAI_MODEL: z.string().trim().min(1).default("gpt-6-luna"),
+  // Autre fournisseur ou modèle hébergé par nous (Ollama, vLLM…) : racine d'une API « Responses » compatible OpenAI.
+  // La clé OpenAI n'est jamais envoyée à une autre adresse : `DJAZAI_CLE` sert alors, si le serveur en demande une.
+  DJAZAI_URL: z.url().optional(),
+  DJAZAI_CLE: z.string().min(1).optional(),
+  // Effort de raisonnement ; « aucun » pour un modèle qui ne connaît pas ce réglage.
+  DJAZAI_EFFORT: z.enum(["aucun", "none", "low", "medium", "high"]).default("low"),
+  // Prix en dollars par million de jetons (gpt-6-luna, décembre 2026) : ils servent à tenir le budget du mois.
+  DJAZAI_PRIX_ENTREE: z.coerce.number().min(0).default(0.1),
+  DJAZAI_PRIX_CACHE: z.coerce.number().min(0).default(0.01),
+  DJAZAI_PRIX_SORTIE: z.coerce.number().min(0).default(0.5),
+  // Dépense maximale par mois civil (heure d'Alger), en dollars. Au-delà : message « limite financière ».
+  DJAZAI_BUDGET_MENSUEL: z.coerce.number().min(0).default(5),
+  // « equipe » : administrateurs et permission `djazai.illimite` seulement ; « membres » : tous les membres connectés.
+  DJAZAI_ACCES: z.enum(["equipe", "membres"]).default("equipe"),
 
   // Email à l'équipe pour chaque nouvelle inscription (data-dz et New Algeria). Sans clé Resend : rien n'est envoyé.
   RESEND_API_KEY: z.string().min(1).optional(),

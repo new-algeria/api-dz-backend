@@ -41,7 +41,7 @@ npm run typecheck
 | `GET /v1/categories`, `/v1/licences`, `/v1/sources`, `/v1/stats` | Référentiels. `/v1/stats` : données publiées, catégories, lignes, membres inscrits, vues et téléchargements cumulés des données publiées (site et API, `nb_vues`, `nb_telechargements` ; lus aussi par les cartes des projets de New Algeria) | 1 h | 120/min |
 | `GET /v1/wilayas`, `/v1/wilayas/{code}` | Chiffres par wilaya : nombre de lieux de chaque donnée dans les 69 wilayas, population, rangs (page « Ma wilaya en chiffres » du site) | 6 h (30 s si partiel) | 120/min |
 | `GET /v1/assistant/quota` | Quota quotidien DjazAI du compte connecté | aucun | 10/min/IP |
-| `POST /v1/assistant/query` | DjazAI : réponse Markdown et sources structurées à partir du catalogue publié et des aperçus (connexion requise) | aucun | 10/min/IP |
+| `POST /v1/assistant/query` | DjazAI : réponse Markdown, images et sources, calculée sur les fichiers du catalogue (connexion requise) | aucun | 10/min/IP |
 | `POST /v1/members/registered` | Signale une nouvelle inscription à l'équipe par email (data-dz et New Algeria, connexion requise) | aucun | 10/min/IP |
 | `/v1/admin/*` | Administration (voir plus bas) | aucun | 60/min |
 
@@ -53,16 +53,26 @@ Les réponses servies par le CDN ne comptent pas dans les limites. Les erreurs s
 
 ### DjazAI
 
-Les routes DjazAI nécessitent `Authorization: Bearer <jeton de session Supabase>`. `GET /v1/assistant/quota` renvoie le quota actuel. `POST /v1/assistant/query` accepte une question et jusqu'à 8 messages récents; la réponse contient `answer_markdown`, `sources[]` et `quota`. Les sources citées ajoutent `image_url` (aperçu visuel du dataset, sauf diffusion restreinte) et `formats` pour les afficher directement dans le chat.
+Les routes DjazAI nécessitent `Authorization: Bearer <jeton de session Supabase>`. `POST /v1/assistant/query` accepte une question, jusqu'à 8 messages récents et 4 données déjà citées. La réponse contient `answer_markdown`, `images[]` (0 à 3 données à montrer), `sources[]`, `zone` (wilaya citée), `mode` et `quota`. L'équipe reçoit en plus `cout_usd` et la dépense du mois (`quota.budget`).
 
-Les comptes membres ont droit à **5 questions par jour civil, selon l'heure d'Alger**. Les administrateurs et les rôles portant la permission `djazai.illimite` (lus côté serveur, `droitsMembre()`) n'ont pas de quota journalier. Une limite de débit de 10 requêtes par minute et par IP demeure comme protection contre les rafales. Le compteur journalier est atomique dans Supabase; si la migration manque ou si le compteur est indisponible, l'API refuse la requête sans appeler le fournisseur.
+**Du moins cher au plus cher** (`src/routes/assistant.ts`, `src/lib/djazai/`) :
 
-**Migration requise avant le déploiement** : appliquer `supabase/migrations/20261101000012_djazai_quota.sql` du dépôt `data-dz`. Elle crée le compteur et une fonction RPC accessible uniquement à `service_role`. L'API doit avoir `SUPABASE_SECRET_KEY` configurée pour vérifier les rôles et appeler cette fonction.
+1. **Calcul direct, sans IA** (`chiffres.ts`) : nombre de lieux, population, comparaison ou classement par wilaya, liste du catalogue, en français, arabe, darja simple et anglais. Un seul mot non compris et la question passe à la suite : pas de réponse à côté. Gratuit, hors quota.
+2. **Mémoire commune** (`memoire.ts`) : réponse déjà donnée à la même question, gardée 7 jours tant que les données citées n'ont pas changé. Gratuit, hors quota.
+3. **Modèle** (`conversation.ts`) : il choisit parmi 3 outils (`outils.ts` : `lire_fiche`, `chiffres_wilayas`, `interroger_fichier`), 3 appels au plus ; c'est notre code qui lit, filtre et calcule sur toutes les lignes, le modèle rédige.
 
-Configurer `OPENAI_API_KEY` dans les variables d'environnement du projet Vercel de l'API. Ne jamais exposer cette clé dans le site. `DJAZAI_MODEL` est facultatif (défaut : `gpt-6-luna`). Le fournisseur est appelé via l'API Responses, sans stockage des réponses (`store: false`).
+**Budget** (`budget.ts`) : `DJAZAI_BUDGET_MENSUEL` dollars par mois civil (heure d'Alger, 5 par défaut). Chaque question réserve 0,02 $ dans Supabase avant l'appel, puis la réserve est corrigée avec le coût réel. Au-delà du plafond, ou si OpenAI refuse pour cause de limite de dépense ou de crédit : 503 `assistant_budget_reached` avec la date de reprise. Si le compteur est indisponible, aucun appel payant ne part. Régler aussi une limite ferme chez OpenAI (Project settings → Limits) : c'est le second garde-fou.
 
-Les demandes explicites de liste complète (par exemple « donne la liste de tous les datasets ») utilisent un parcours paginé déterministe du catalogue publié; elles n'envoient pas un échantillon de fiches au modèle en le présentant comme l'ensemble du catalogue. La recherche prend en compte les termes de la question, les titres, mots-clés et descriptions des jeux publiés. Les jeux de données déjà cités ne sont gardés que pour une relance courte ou référentielle; une question sur un nouveau thème lance une recherche neuve. L'assistant reçoit les métadonnées et aperçus disponibles, mais ne lit pas les fichiers complets et ne calcule pas de totaux sur toutes les lignes. Il doit le dire quand l'aperçu ne suffit pas.
-  
+**Quota** : 5 questions au modèle par jour (heure d'Alger), 10 avec une école ; aucun pour les administrateurs et la permission `djazai.illimite`. Limite de débit de 10 requêtes par minute et par IP.
+
+**Accès** : `DJAZAI_ACCES=equipe` (défaut) réserve DjazAI aux administrateurs et à la permission `djazai.illimite` ; `membres` l'ouvre à tous les comptes.
+
+**Changer de modèle** : tout passe par `fournisseur.ts`, au format de l'API Responses (`store: false`), servi aussi par Ollama et vLLM. `DJAZAI_MODEL` suffit pour un autre modèle OpenAI ; pour un autre serveur, `DJAZAI_URL`, `DJAZAI_CLE`, `DJAZAI_EFFORT=aucun` si le modèle ne raisonne pas, et les prix `DJAZAI_PRIX_*` (0 pour un serveur à nous). La clé OpenAI n'est jamais envoyée à une autre adresse.
+
+**Migrations** (dépôt `data-dz`) : `20261101000012_djazai_quota.sql`, puis `20270107000077_djazai_budget.sql`, à appliquer avant ce code. `SUPABASE_SECRET_KEY` et `OPENAI_API_KEY` dans les variables Vercel.
+
+**Évaluation** : `npx tsx scripts/djazai/evaluer.ts` pose 50 questions (français, arabe, darja, anglais, pièges) par l'API publique et contrôle sources, images et formulations ; `--sans-ia` ne vérifie que les réponses gratuites. À relancer après un changement de modèle ou d'instructions, en augmentant `VERSION_REPONSES` (`memoire.ts`).
+
 ### Données non redistribuables
 Colonne `datasets.diffusion_restreinte` (migration `20261031000011_diffusion_restreinte.sql` du dépôt data-dz, **à appliquer avant de déployer**), écrite à la main dans le SQL Editor (aujourd'hui : `poste`, `protection-civile`). La fiche reste publique (métadonnées, colonnes, nombre de lignes), mais `ressources` est vide, `version.apercu` vaut `null`, et `/data`, `/sample`, `/download` répondent **403 `not_redistributable`** sans jamais lire R2. Le catalogue et la fiche portent `diffusion_restreinte` et `lien_paquet` (paquet npm de la source, tiré de `infos_source.paquet`, sinon de `url_source` si c'est une page npm) : le site l'affiche à la place du téléchargement.
 
