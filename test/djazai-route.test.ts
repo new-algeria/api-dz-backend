@@ -11,9 +11,10 @@ beforeAll(() => {
     R2_SECRET_ACCESS_KEY: "secret",
     URL_API: "https://api.data-dz.com",
     OPENAI_API_KEY: "cle-de-test",
-    DJAZAI_ACCES: "membres",
     DJAZAI_BUDGET_MENSUEL: "5",
   });
+  // Ouvert à tous par défaut.
+  delete process.env.DJAZAI_ACCES;
   delete process.env.UPSTASH_REDIS_REST_URL;
   delete process.env.KV_REST_API_URL;
 });
@@ -192,7 +193,7 @@ describe("DjazAI : POST /v1/assistant/query", () => {
     expect([reponse.status, (await reponse.json()).code]).toEqual([401, "authentication_required"]);
   });
 
-  it("fermé au public par défaut : seule l'équipe passe, et voit le coût et la dépense du mois", async () => {
+  it("refermé (DJAZAI_ACCES=equipe) : seule l'équipe passe, et voit le coût et la dépense du mois", async () => {
     const vraie = config.lireConfig();
     vi.spyOn(config, "lireConfig").mockReturnValue({ ...vraie, DJAZAI_ACCES: "equipe" });
     decor();
