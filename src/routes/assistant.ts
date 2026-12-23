@@ -64,7 +64,7 @@ const ReponseDjazAI = z.object({
   zone: z.string().nullable().openapi({ description: "Code de la wilaya citée : la carte de la fiche s'ouvre dessus (`?zone=`)" }),
   mode: z.enum(["directe", "memoire", "modele"]).openapi({ description: "Réponse calculée sans IA, reprise d'une question déjà posée, ou rédigée par le modèle" }),
   cout_usd: z.number().nullable().openapi({ description: "Coût de la réponse, pour l'équipe seulement" }),
-  quota: QuotaDjazAI,
+  quota: QuotaDjazAI.nullable().openapi({ description: "Questions restantes du compte ; null sans compte" }),
 }).openapi("ReponseDjazAI");
 
 const limiteCorps = bodyLimit({
@@ -92,6 +92,9 @@ function echapperLienMarkdown(texte: string): string {
 }
 
 type Quota = z.infer<typeof QuotaDjazAI>;
+
+/** Membre connecté, ou `null` pour un visiteur (aucun jeton envoyé). */
+type Membre = { user_id: string; is_admin: boolean } | null;
 
 /** Quota du membre ; l'équipe voit aussi la dépense du mois. */
 async function quotaDe(membre: { user_id: string; is_admin: boolean }, consommer: boolean): Promise<Quota> {
@@ -140,15 +143,16 @@ async function mettreEnForme(reponse: ReponseDirecte, langue: LangueDjazAI) {
 /**
  * Du moins cher au plus cher : calcul direct, mémoire commune, puis modèle. Les deux premiers sont gratuits et ne
  * consomment pas de question ; ils marchent donc encore quand le budget du mois est épuisé.
+ * Un visiteur n'a droit qu'au calcul direct : rien de ce qu'il écrit ne part chez le fournisseur d'IA.
  */
-async function repondre(membre: { user_id: string; is_admin: boolean }, question: string, historique: MessageHistorique[], slugsPrecedents: string[]) {
+async function repondre(membre: Membre, question: string, historique: MessageHistorique[], slugsPrecedents: string[]) {
   const config = lireConfig();
   const langue = langueDe(question);
   const terminer = async (reponse: ReponseDirecte, mode: ModeReponse, cout: number, quota?: Quota) => ({
     ...(await mettreEnForme(reponse, langue)),
     mode,
-    cout_usd: membre.is_admin ? Number(cout.toFixed(5)) : null,
-    quota: quota ?? (await quotaDe(membre, false)),
+    cout_usd: membre?.is_admin ? Number(cout.toFixed(5)) : null,
+    quota: quota ?? (membre ? await quotaDe(membre, false) : null),
   });
 
   const precedente = historique.filter((message) => message.role === "user").at(-1)?.content;
@@ -160,6 +164,7 @@ async function repondre(membre: { user_id: string; is_admin: boolean }, question
     await solderBudget(null, 0, "directe");
     return terminer(directe, "directe", 0);
   }
+  if (!membre) throw new ErreurApi(401, "assistant_login_required", "Cette question demande l’IA : connectez-vous pour la poser, c’est gratuit.");
 
   const cle = historique.length === 0 && estMemorisable(question) ? cleMemoire(question, langue, config.DJAZAI_MODEL) : null;
   const catalogue = await accesApi.catalogue();
@@ -221,8 +226,8 @@ routesAssistant.openapi(
     tags: ["DjazAI"],
     summary: "Interroger DjazAI sur les données de data-dz",
     description:
-      "Nécessite un compte data-dz (l'équipe seulement tant que `DJAZAI_ACCES` vaut `equipe`). Les questions simples (« combien de pharmacies à Oran ») " +
-      "sont calculées sans IA et ne consomment pas de question. Les autres passent par un modèle qui lit, filtre et calcule dans les fichiers du catalogue. " +
+      "Les questions simples (« combien de pharmacies à Oran ») sont calculées sans IA, sans compte et sans consommer de question. " +
+      "Les autres demandent un compte data-dz (sinon 401 `assistant_login_required`) ; tout est réservé à l'équipe tant que `DJAZAI_ACCES` vaut `equipe`. Elles passent par un modèle qui lit, filtre et calcule dans les fichiers du catalogue. " +
       "Budget mensuel plafonné : au-delà, 503 `assistant_budget_reached` avec la date de reprise dans `details.resets_at`.",
     request: {
       body: {
@@ -239,8 +244,10 @@ routesAssistant.openapi(
   }),
   async (c) => {
     c.header("Cache-Control", "no-store");
-    const membre = await authentifierDjazAI(c.req.header("authorization"));
-    if (lireConfig().DJAZAI_ACCES === "equipe" && !membre.is_admin) {
+    // Sans jeton : visiteur. Un jeton présent mais refusé reste une erreur (session expirée), jamais un visiteur.
+    const jeton = c.req.header("authorization");
+    const membre: Membre = jeton ? await authentifierDjazAI(jeton) : null;
+    if (lireConfig().DJAZAI_ACCES === "equipe" && !membre?.is_admin) {
       throw new ErreurApi(403, "assistant_closed", "DjazAI est en cours d’amélioration. Il revient très bientôt.");
     }
     const { question, history = [], dataset_slugs = [] } = c.req.valid("json");

@@ -72,10 +72,10 @@ function decor({ role = "membre", budget, quota, memoire = null, modele }: Decor
 }
 
 let ip = 10;
-const demander = (question: string, reste: object = {}) =>
+const demander = (question: string, reste: object = {}, jeton: string | null = "Bearer jeton") =>
   app.request("/v1/assistant/query", {
     method: "POST",
-    headers: { authorization: "Bearer jeton", "content-type": "application/json", "x-real-ip": `203.0.113.${ip++}` },
+    headers: { ...(jeton ? { authorization: jeton } : {}), "content-type": "application/json", "x-real-ip": `203.0.113.${ip++}` },
     body: JSON.stringify({ question, ...reste }),
   });
 const vers = (fin: string) => appels.filter((appel) => appel.chemin.endsWith(fin));
@@ -175,12 +175,30 @@ describe("DjazAI : POST /v1/assistant/query", () => {
     expect(vers("/djazai_reponses")).toHaveLength(0);
   });
 
+  it("visiteur : réponse directe sans compte, connexion demandée dès qu'il faut l'IA", async () => {
+    // Une réponse en mémoire vient de l'IA : elle reste réservée aux membres.
+    decor({ memoire: { reponse: { markdown: "Gardée", slugs: ["pharmacies"], images: [], zone: null }, versions: { pharmacies: pharmacies.mis_a_jour_le } } });
+    const reponse = await demander("Combien de pharmacies à Oran ?", {}, null);
+    expect(reponse.status).toBe(200);
+    expect(await reponse.json()).toMatchObject({ mode: "directe", quota: null, cout_usd: null, zone: "31" });
+    const refus = await demander(OUVERTE, {}, null);
+    expect([refus.status, (await refus.json()).code]).toEqual([401, "assistant_login_required"]);
+    for (const fin of ["/v1/responses", "/djazai_reserver_budget", "/compter_quota_djazai", "/djazai_reponses", "/auth/v1/user"]) expect(vers(fin)).toHaveLength(0);
+  });
+
+  it("une session refusée n'est pas prise pour un visiteur", async () => {
+    decor();
+    const reponse = await demander("Combien de pharmacies à Oran ?", {}, "Bearer");
+    expect([reponse.status, (await reponse.json()).code]).toEqual([401, "authentication_required"]);
+  });
+
   it("fermé au public par défaut : seule l'équipe passe, et voit le coût et la dépense du mois", async () => {
     const vraie = config.lireConfig();
     vi.spyOn(config, "lireConfig").mockReturnValue({ ...vraie, DJAZAI_ACCES: "equipe" });
     decor();
     const refus = await demander("Combien de pharmacies à Oran ?");
     expect([refus.status, (await refus.json()).code]).toEqual([403, "assistant_closed"]);
+    expect((await demander("Combien de pharmacies à Oran ?", {}, null)).status).toBe(403);
     decor({ role: "admin" });
     expect(await (await demander(OUVERTE)).json()).toMatchObject({ cout_usd: 0.0006, quota: { is_admin: true, budget: { depense_usd: 1.25, plafond_usd: 5 } } });
   });

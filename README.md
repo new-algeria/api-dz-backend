@@ -41,7 +41,7 @@ npm run typecheck
 | `GET /v1/categories`, `/v1/licences`, `/v1/sources`, `/v1/stats` | Référentiels. `/v1/stats` : données publiées, catégories, lignes, membres inscrits, vues et téléchargements cumulés des données publiées (site et API, `nb_vues`, `nb_telechargements` ; lus aussi par les cartes des projets de New Algeria) | 1 h | 120/min |
 | `GET /v1/wilayas`, `/v1/wilayas/{code}` | Chiffres par wilaya : nombre de lieux de chaque donnée dans les 69 wilayas, population, rangs (page « Ma wilaya en chiffres » du site) | 6 h (30 s si partiel) | 120/min |
 | `GET /v1/assistant/quota` | Quota quotidien DjazAI du compte connecté | aucun | 10/min/IP |
-| `POST /v1/assistant/query` | DjazAI : réponse Markdown, images et sources, calculée sur les fichiers du catalogue (connexion requise) | aucun | 10/min/IP |
+| `POST /v1/assistant/query` | DjazAI : réponse Markdown, images et sources, calculée sur les fichiers du catalogue (sans compte pour les questions simples) | aucun | 10/min/IP |
 | `POST /v1/members/registered` | Signale une nouvelle inscription à l'équipe par email (data-dz et New Algeria, connexion requise) | aucun | 10/min/IP |
 | `/v1/admin/*` | Administration (voir plus bas) | aucun | 60/min |
 
@@ -53,7 +53,7 @@ Les réponses servies par le CDN ne comptent pas dans les limites. Les erreurs s
 
 ### DjazAI
 
-Les routes DjazAI nécessitent `Authorization: Bearer <jeton de session Supabase>`. `POST /v1/assistant/query` accepte une question, jusqu'à 8 messages récents et 4 données déjà citées. La réponse contient `answer_markdown`, `images[]` (0 à 3 données à montrer), `sources[]`, `zone` (wilaya citée), `mode` et `quota`. L'équipe reçoit en plus `cout_usd` et la dépense du mois (`quota.budget`).
+`GET /v1/assistant/quota` nécessite `Authorization: Bearer <jeton de session Supabase>`. `POST /v1/assistant/query` répond aussi **sans compte** aux questions simples calculées sans IA (`quota` vaut alors `null`) ; une question qui demande l'IA, ou une réponse gardée en mémoire, répond 401 `assistant_login_required`. Rien de ce qu'écrit un visiteur n'est envoyé au fournisseur d'IA. `POST /v1/assistant/query` accepte une question, jusqu'à 8 messages récents et 4 données déjà citées. La réponse contient `answer_markdown`, `images[]` (0 à 3 données à montrer), `sources[]`, `zone` (wilaya citée), `mode` et `quota`. L'équipe reçoit en plus `cout_usd` et la dépense du mois (`quota.budget`).
 
 **Du moins cher au plus cher** (`src/routes/assistant.ts`, `src/lib/djazai/`) :
 
@@ -69,7 +69,7 @@ Les routes DjazAI nécessitent `Authorization: Bearer <jeton de session Supabase
 
 **Quota** : 5 questions au modèle par jour (heure d'Alger), 10 avec une école ; aucun pour les administrateurs et la permission `djazai.illimite`. Limite de débit de 10 requêtes par minute et par IP.
 
-**Accès** : `DJAZAI_ACCES=equipe` (défaut) réserve DjazAI aux administrateurs et à la permission `djazai.illimite` ; `membres` l'ouvre à tous les comptes.
+**Accès** : `DJAZAI_ACCES=equipe` (défaut) réserve DjazAI aux administrateurs et à la permission `djazai.illimite` ; `membres` l'ouvre à tous les comptes et, pour les questions simples, aux visiteurs.
 
 **Changer de modèle** : tout passe par `fournisseur.ts`, au format de l'API Responses (`store: false`), servi aussi par Ollama et vLLM. `DJAZAI_MODEL` suffit pour un autre modèle OpenAI ; pour un autre serveur, `DJAZAI_URL`, `DJAZAI_CLE`, `DJAZAI_EFFORT=aucun` si le modèle ne raisonne pas, et les prix `DJAZAI_PRIX_*` (0 pour un serveur à nous). La clé OpenAI n'est jamais envoyée à une autre adresse.
 
