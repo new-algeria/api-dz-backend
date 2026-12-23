@@ -169,6 +169,13 @@ describe("depuis la fiche d'une donnée", () => {
     }
   });
 
+  it("les questions prêtes de la fiche (textes `fiche.djazai.questions` du site) sont toutes calculées sans IA", () => {
+    for (const { slug } of THEMES) {
+      for (const question of ["Combien à Oran ?", "How many in Oran?", "كم يوجد في وهران؟"]) expect(type(question, slug), `${slug} ${question}`).toEqual(["nombre", slug, "31"]);
+      for (const question of ["Quelle wilaya en compte le plus ?", "Which wilaya has the most?", "أي ولاية فيها أكثر عدد؟"]) expect(type(question, slug), `${slug} ${question}`).toEqual(["classement", slug]);
+    }
+  });
+
   it("le sujet nommé, la population et le nombre de wilayas l'emportent", () => {
     expect(type("Combien de mosquées à Oran ?", "pharmacies")).toEqual(["nombre", "mosquees", "31"]);
     expect(type("population d'Oran", "pharmacies")).toEqual(["population", null, "31"]);

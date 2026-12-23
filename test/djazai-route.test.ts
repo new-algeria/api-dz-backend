@@ -275,6 +275,15 @@ describe("DjazAI : partage d'une réponse", () => {
     expect(await page.json()).toMatchObject({ id, question: corps.question, ia: false, zone: "31", sources: [{ id: "pharmacies" }] });
   });
 
+  it("question posée depuis une fiche : le nom de la donnée passe devant, et la signature le couvre", async () => {
+    avecTable();
+    const { answer_markdown, sources, zone, partage } = await (await demander("Combien à Oran ?", { dataset: "pharmacies" }, null)).json();
+    expect(partage.question).toMatch(/^Pharmacies.* · Combien à Oran \?$/);
+    const corps = { answer_markdown, slugs: sources.map((source: { id: string }) => source.id), zone, ...partage };
+    expect((await partager(corps)).status).toBe(200);
+    expect((await partager({ ...corps, question: "Combien à Oran ?" })).status).toBe(403);
+  });
+
   it("refuse une réponse modifiée ou inventée", async () => {
     const lignes = avecTable();
     const corps = await aPartager();

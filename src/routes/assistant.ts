@@ -61,6 +61,7 @@ const QuotaDjazAI = z.object({
 }).openapi("QuotaDjazAI");
 
 const PartageDjazAI = z.object({
+  question: z.string().openapi({ description: "Question à afficher ; depuis une fiche, précédée du nom de la donnée (« Pharmacies d'Algérie · Combien à Oran ? »)" }),
   langue: z.enum(["fr", "en", "ar"]),
   ia: z.boolean().openapi({ description: "Rédigée par le modèle, et non calculée directement" }),
   signature: z.string(),
@@ -135,7 +136,13 @@ function lierCitations(markdown: string, catalogue: Map<string, DonneeDjazAI>, l
 /** Signature de partage d'une réponse mise en forme. */
 function partageDe(question: string, corps: { answer_markdown: string; sources: { id: string }[]; zone: string | null }, langue: LangueDjazAI, ia: boolean) {
   const signature = signerPartage({ question, answer_markdown: corps.answer_markdown, slugs: corps.sources.map((source) => source.id), zone: corps.zone, langue, ia });
-  return signature ? { langue, ia, signature } : null;
+  return signature ? { question, langue, ia, signature } : null;
+}
+
+/** « Combien à Oran ? » ne dit rien hors de la fiche où la question a été posée : le nom de la donnée passe devant. */
+async function questionAPartager(question: string, langue: LangueDjazAI, fiche?: string): Promise<string> {
+  const donnee = fiche ? (await accesApi.catalogue()).find((element) => element.slug === fiche) : undefined;
+  return donnee ? `${titreDonnee(donnee, langue)} · ${question}` : question;
 }
 
 async function mettreEnForme(reponse: ReponseDirecte, langue: LangueDjazAI) {
@@ -175,7 +182,7 @@ async function repondre(membre: Membre, question: string, historique: MessageHis
     const [corps, quotaLu] = await Promise.all([mettreEnForme(reponse, langue), quota ?? (membre ? quotaDe(membre, false) : null)]);
     return {
       ...corps,
-      partage: partageDe(question, corps, langue, mode !== "directe"),
+      partage: partageDe(await questionAPartager(question, langue, fiche), corps, langue, mode !== "directe"),
       mode,
       cout_usd: membre?.is_admin ? Number(cout.toFixed(5)) : null,
       quota: quotaLu,
@@ -336,11 +343,11 @@ routesAssistant.openapi(
         content: {
           "application/json": {
             schema: z.object({
+              ...PartageDjazAI.shape,
               question: z.string().trim().min(1).max(1200),
               answer_markdown: z.string().min(1).max(20000),
               slugs: z.array(Slug).min(1).max(10),
               zone: z.string().regex(/^\d{2}$/).nullable(),
-              ...PartageDjazAI.shape,
             }),
           },
         },
