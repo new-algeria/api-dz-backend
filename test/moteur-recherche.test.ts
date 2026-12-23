@@ -135,4 +135,12 @@ describe("moteur de recherche : synonymes", () => {
     expect(distance("abcd", "abdc", 1)).toBe(1);
     expect(distance("abc", "xyzuvw", 2)).toBe(3);
   });
+
+  it("les mots d'une question ne comptent pas (« combien d'écoles à Sétif ? »)", () => {
+    for (const question of ["combien d'écoles à Sétif ?", "how many schools in Sétif", "كم عدد المدارس في سطيف"]) {
+      const lue = analyserRecherche(question);
+      expect(lue.mots, question).toHaveLength(1);
+      expect(lue.wilaya?.code, question).toBe("19");
+    }
+  });
 });

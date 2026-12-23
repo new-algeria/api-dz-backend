@@ -108,13 +108,20 @@ function themeDe(mots: string[]): Theme | null {
   return approches.length === 1 ? approches[0].theme : null;
 }
 
-/** Ce que demande la question, ou `null` si un seul mot n'est pas compris. `precedente` : la question d'avant, pour « et à Sétif ? ». */
-export function comprendre(question: string, precedente?: string): Intention | null {
+/** Mots qui renvoient à la donnée affichée (« combien d'entrées à Oran ? »), compris seulement depuis sa fiche. */
+const RENVOI = ensemble("celles ci ceux cette ces cet enregistrement enregistrements entree entrees lieu lieux these those this records record entries places here");
+
+/**
+ * Ce que demande la question, ou `null` si un seul mot n'est pas compris. `precedente` : la question d'avant, pour
+ * « et à Sétif ? ». `fiche` : donnée affichée, pour « combien à Oran ? » posé depuis sa page.
+ */
+export function comprendre(question: string, precedente?: string, fiche?: string): Intention | null {
   if (question.length > 160) return null;
+  const parDefaut = THEMES.find((theme) => theme.slug === fiche) ?? null;
   const { wilayas, mots } = extraireWilayas(question);
   if (wilayas.length > MAX_WILAYAS) return null;
   const a = (liste: Set<string>) => mots.some((mot) => liste.has(mot));
-  const connus = [COMPTE, CLASSEMENT, POPULATION, COMPARER, RELANCE, LIAISONS];
+  const connus = [COMPTE, CLASSEMENT, POPULATION, COMPARER, RELANCE, LIAISONS, ...(parDefaut ? [RENVOI] : [])];
   const reste = mots.filter((mot) => !connus.some((liste) => liste.has(mot)));
 
   if (reste.length > 0 && reste.every((mot) => DONNEES.has(mot))) {
@@ -124,30 +131,34 @@ export function comprendre(question: string, precedente?: string): Intention | n
   if (a(DONNEES) && a(LISTE) && wilayas.length === 0 && reste.every((mot) => DONNEES.has(mot) || LISTE.has(mot))) {
     return { type: "liste_donnees", theme: null, wilayas: [] };
   }
-  const theme = reste.length > 0 ? themeDe(reste) : null;
-  if (reste.length > 0 && !theme) return null;
+  const nomme = reste.length > 0 ? themeDe(reste) : null;
+  if (reste.length > 0 && !nomme) return null;
   const population = a(POPULATION);
+  // Depuis une fiche, une question sans sujet porte sur sa donnée ; sauf une relance (« et à Sétif ? »), qui suit la question d'avant.
+  const relancee = precedente !== undefined && wilayas.length > 0 && !a(COMPTE) && !a(CLASSEMENT);
+  const parleDeWilayas = mots.some((mot) => ["wilaya", "wilayas", "ولايه", "ولايات"].includes(mot));
+  const sansSujet = !nomme && !population && !relancee && (wilayas.length > 0 || a(CLASSEMENT) || (a(COMPTE) && !parleDeWilayas));
+  const theme = nomme ?? (sansSujet ? parDefaut : null);
   if (theme && population) return null; // « pharmacies par habitant » : au modèle.
 
   if (a(CLASSEMENT)) {
     return (theme || population) && wilayas.length === 0 ? { type: "classement", theme, wilayas: [] } : null;
   }
   if (population) {
-    const relance = RELANCE.has(mots[0]) && wilayas.length === 0 && precedente ? comprendre(precedente) : null;
+    const relance = RELANCE.has(mots[0]) && wilayas.length === 0 && precedente ? comprendre(precedente, undefined, fiche) : null;
     return { type: "population", theme: null, wilayas: relance?.wilayas ?? wilayas };
   }
   if (theme) {
     if (!a(COMPTE) && !a(COMPARER) && mots.length + wilayas.length > 6) return null;
-    const relance = RELANCE.has(mots[0]) && wilayas.length === 0 && precedente ? comprendre(precedente) : null;
+    const relance = RELANCE.has(mots[0]) && wilayas.length === 0 && precedente ? comprendre(precedente, undefined, fiche) : null;
     return { type: "nombre", theme, wilayas: relance?.wilayas ?? wilayas };
   }
   // Ni thème ni population : « combien de wilayas ? », ou une relance (« et à Constantine ? »).
   if (wilayas.length > 0 && precedente) {
-    const avant = comprendre(precedente);
+    const avant = comprendre(precedente, undefined, fiche);
     return avant && (avant.type === "nombre" || avant.type === "population") ? { ...avant, wilayas } : null;
   }
-  const parleDesWilayas = mots.some((mot) => ["wilaya", "wilayas", "ولايه", "ولايات"].includes(mot));
-  return a(COMPTE) && wilayas.length === 0 && parleDesWilayas ? { type: "nb_wilayas", theme: null, wilayas: [] } : null;
+  return a(COMPTE) && wilayas.length === 0 && parleDeWilayas ? { type: "nb_wilayas", theme: null, wilayas: [] } : null;
 }
 
 export interface ReponseDirecte {
@@ -301,11 +312,12 @@ function reponseClassement(theme: Theme | null, donnee: DonneeDjazAI | null, chi
 export async function repondreSansModele(
   question: string,
   precedente: string | undefined,
-  lire: { catalogue: () => Promise<DonneeDjazAI[]>; chiffres: () => Promise<ChiffresWilayas> }
+  lire: { catalogue: () => Promise<DonneeDjazAI[]>; chiffres: () => Promise<ChiffresWilayas> },
+  options: { langue?: LangueDjazAI; fiche?: string } = {}
 ): Promise<ReponseDirecte | null> {
-  const intention = comprendre(question, precedente);
+  const intention = comprendre(question, precedente, options.fiche);
   if (!intention) return null;
-  const langue = langueDe(question);
+  const langue = options.langue ?? langueDe(question);
   const catalogue = await lire.catalogue();
   if (intention.type === "nb_donnees") {
     const total = nombreLisible(catalogue.length, langue);

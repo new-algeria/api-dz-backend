@@ -152,3 +152,49 @@ describe("DjazAI sans modèle : répondre", () => {
     for (const theme of THEMES) expect([theme.unite.fr, theme.unite.en, theme.unite.ar].every(Boolean)).toBe(true);
   });
 });
+
+describe("depuis la fiche d'une donnée", () => {
+  const type = (question: string, fiche?: string, precedente?: string) => {
+    const lue = comprendre(question, precedente, fiche);
+    return lue && [lue.type, lue.theme?.slug ?? null, ...lue.wilayas.map((wilaya) => wilaya.code)];
+  };
+
+  it("une question sans sujet porte sur la donnée affichée", () => {
+    for (const question of ["Combien à Oran ?", "Combien y en a-t-il à Oran ?", "How many in Oran?", "How many are there in Oran?", "كم يوجد في وهران؟", "Combien d'entrées à Oran ?"]) {
+      expect(type(question, "pharmacies"), question).toEqual(["nombre", "pharmacies", "31"]);
+      expect(type(question), question).toBeNull();
+    }
+    for (const question of ["Quelle wilaya en compte le plus ?", "Which wilaya has the most?", "أي ولاية فيها أكثر عدد؟"]) {
+      expect(type(question, "mosquees"), question).toEqual(["classement", "mosquees"]);
+    }
+  });
+
+  it("les questions prêtes de la fiche (textes `fiche.djazai.questions` du site) sont toutes calculées sans IA", () => {
+    for (const { slug } of THEMES) {
+      for (const question of ["Combien à Oran ?", "How many in Oran?", "كم يوجد في وهران؟"]) expect(type(question, slug), `${slug} ${question}`).toEqual(["nombre", slug, "31"]);
+      for (const question of ["Quelle wilaya en compte le plus ?", "Which wilaya has the most?", "أي ولاية فيها أكثر عدد؟"]) expect(type(question, slug), `${slug} ${question}`).toEqual(["classement", slug]);
+    }
+  });
+
+  it("le sujet nommé, la population et le nombre de wilayas l'emportent", () => {
+    expect(type("Combien de mosquées à Oran ?", "pharmacies")).toEqual(["nombre", "mosquees", "31"]);
+    expect(type("population d'Oran", "pharmacies")).toEqual(["population", null, "31"]);
+    expect(type("combien de wilayas ?", "pharmacies")).toEqual(["nb_wilayas", null]);
+  });
+
+  it("une relance suit la question d'avant, et une donnée sans décompte n'invente rien", () => {
+    expect(type("et à Sétif ?", "pharmacies", "population d'Oran")).toEqual(["population", null, "19"]);
+    expect(type("et à Sétif ?", "pharmacies", "Combien à Oran ?")).toEqual(["nombre", "pharmacies", "19"]);
+    expect(type("Combien à Oran ?", "temperatures-wilayas")).toBeNull();
+    expect(type("Résume-moi cette donnée", "pharmacies")).toBeNull();
+  });
+});
+
+describe("langue de quelques mots de recherche", () => {
+  it("suit la page quand rien ne tranche, la question sinon", () => {
+    expect(["fr", "en", "ar"].map((page) => langueDe("pharmacies oran", page as "fr"))).toEqual(["fr", "en", "ar"]);
+    expect(langueDe("how many pharmacies in Oran", "fr")).toBe("en");
+    expect(langueDe("صيدليات وهران", "fr")).toBe("ar");
+    expect(langueDe("pharmacies oran")).toBe("fr");
+  });
+});

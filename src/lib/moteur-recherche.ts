@@ -76,6 +76,9 @@ const MOTS_VIDES = new Set(
     "algerie", "algerien", "algerienne", "algeriens", "algeriennes", "algeria", "algerian", "algerians", "dz", "dzair",
     "جزائر", "الجزائر", "جزائري", "جزائريه", "الجزائري", "الجزائريه",
     "donnee", "donnees", "data", "dataset", "datasets", "بيانات",
+    // Mots d'une question (« combien d'écoles à Sétif ? ») : ils ne décrivent aucune donnée.
+    "combien", "nombre", "quel", "quelle", "quels", "quelles", "est", "sont", "ya", "y", "il", "plus", "how", "many", "much", "what", "which", "is", "are", "there", "most", "number",
+    "كم", "عدد", "شحال", "ما", "هي", "هو", "اكثر",
   ].map(normaliserTexte)
 );
 

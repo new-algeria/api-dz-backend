@@ -20,6 +20,8 @@ const POLITIQUES = {
   agregat: { navigateur: "public, max-age=600", cdn: "max-age=21600, stale-while-revalidate=86400" },
   /** Calcul encore partiel (budget de temps atteint) : court, pour qu'un prochain appel le complète. */
   partiel: { navigateur: "no-cache", cdn: "max-age=30" },
+  /** Réponse partagée de DjazAI : cache court, pour qu'une page retirée par l'équipe disparaisse vite. */
+  partage: { navigateur: "public, max-age=60", cdn: "max-age=600" },
   /** Documentation et OpenAPI. */
   documentation: { navigateur: "public, max-age=300", cdn: "max-age=3600, stale-while-revalidate=86400" },
 } as const;

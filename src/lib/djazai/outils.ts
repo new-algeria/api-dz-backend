@@ -388,9 +388,21 @@ export function lireRequete(a: Record<string, unknown>): Requete {
   };
 }
 
+/**
+ * Longue liste d'objets → une ligne de texte par résultat, colonnes nommées une seule fois. Répéter les noms à chaque
+ * ligne triplait la taille : une série de 45 ans arrivait coupée au modèle, qui ne voyait plus les dernières années.
+ */
+export function compacter(resultats: unknown): unknown {
+  if (!Array.isArray(resultats) || resultats.length < 4 || !resultats.every((r) => r && typeof r === "object" && !Array.isArray(r))) return resultats;
+  const cles = [...new Set(resultats.flatMap((r) => Object.keys(r as object)))];
+  const cellule = (valeur: unknown) => texteDe(valeur).replace(/[|\n]+/g, " ");
+  return [cles.join("|"), ...resultats.map((r) => cles.map((cle) => cellule((r as Ligne)[cle])).join("|"))];
+}
+
 /** Texte JSON borné : un résultat trop long perd ses dernières lignes, jamais la fin d'un nombre. */
 export function resultatBorne(resultat: Record<string, unknown>): string {
   const copie = structuredClone(resultat);
+  if ("resultats" in copie) copie.resultats = compacter(copie.resultats);
   for (const cle of ["resultats", "colonnes"] as const) {
     while (JSON.stringify(copie).length > TAILLE_MAX_RESULTAT && Array.isArray(copie[cle]) && (copie[cle] as unknown[]).length > 1) {
       (copie[cle] as unknown[]).pop();

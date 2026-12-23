@@ -59,6 +59,15 @@ describe("DjazAI : interroger un fichier", () => {
     expect(decrireColonnes(Array.from({ length: 50 }, (_, i) => ({ cycle: i % 2 ? "a" : "b", nom: `n${i}` })))).toEqual([{ nom: "cycle", valeurs: ["b", "a"] }, { nom: "nom", exemple: "n0" }]);
   });
 
+  it("une série de 45 ans à 6 colonnes arrive entière au modèle", () => {
+    const serie = Array.from({ length: 45 }, (_, i) => ({ annee: 1981 + i, tmoy_moyenne_wilayas: 18.17, ecart_normale_moyen: -0.42, jours_40_cumules: 1143, wilayas_au_moins_un_jour_40: 37, tmax_record: i === 3 ? null : 48.59 }));
+    const lu = JSON.parse(resultatBorne({ resultats: serie }));
+    expect(lu.tronque).toBeUndefined();
+    expect(lu.resultats).toHaveLength(46);
+    expect(lu.resultats[0]).toContain("annee|tmoy_moyenne_wilayas|");
+    expect([lu.resultats[4], lu.resultats[45]]).toEqual(["1984|18.17|-0.42|1143|37|", "2025|18.17|-0.42|1143|37|48.59"]);
+  });
+
   it("lit les nombres et les wilayas, borne les résultats", () => {
     expect([nombreDe("1 234,5"), nombreDe("12"), nombreDe("abc"), nombreDe("")]).toEqual([1234.5, 12, null, null]);
     expect([codeDepuisTexte("Tizi Ouzou"), codeDepuisTexte("9"), codeDepuisTexte("Paris")]).toEqual(["15", "09", null]);
