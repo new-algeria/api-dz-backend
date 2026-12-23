@@ -244,7 +244,7 @@ export function rangDe(comptes: Record<string, number>, code: string): number {
 
 // ---------------------------------------------------------------- Lecture du catalogue et de R2
 
-interface LigneDonnee {
+export interface LigneDonnee {
   slug: string;
   titre: Record<string, string> | null;
   categorie_slug: string | null;
@@ -377,9 +377,38 @@ export async function chargerChiffresWilayas(): Promise<ChiffresWilayas> {
   return valeur;
 }
 
+/** Fichiers d'une donnée qui entrent dans le résultat : si aucun ne change, le résultat rangé reste bon. */
+function fichiersUtiles(donnee: LigneDonnee): FichierInterne[] {
+  const fichiers = donnee.versions?.fichiers ?? [];
+  const comptes = fichiersComptes(donnee.slug, fichiers);
+  const referentiels = donnee.slug === REFERENTIEL ? ["wilaya-boundaries", "wilayas"].map((nom) => versionLisible(fichiers, nom)) : [];
+  return [...comptes, ...referentiels].filter((fichier) => fichier !== null);
+}
+
+/** Empreinte de tout ce dont dépend le résultat complet (données publiées, titres, sources, fichiers comptés). */
+export function empreinteEnsemble(donnees: LigneDonnee[]): string {
+  const parts = donnees.map((d) => [d.slug, d.titre, d.categorie_slug, d.diffusion_restreinte ?? false, d.sources, fichiersUtiles(d).map(empreinteFichier)]);
+  return createHash("sha256").update(JSON.stringify([VERSION_DECOMPTE, parts])).digest("hex").slice(0, 32);
+}
+
+/**
+ * Résultat complet, rangé d'un bloc dans R2 : une instance qui démarre le relit en une fois, au lieu de rouvrir le
+ * décompte de chaque donnée (une soixantaine de lectures, 6 secondes d'attente pour une question à DjazAI).
+ */
 async function calculerChiffresWilayas(): Promise<ChiffresWilayas> {
-  const echeance = Date.now() + BUDGET_MS;
   const donnees = await listerDonneesPubliees();
+  const cle = `exports/wilayas/ensemble/${empreinteEnsemble(donnees)}.json`;
+  const range = await lireObjet(cle).then((reponse) => reponse?.json() as Promise<ChiffresWilayas> | undefined).catch(() => undefined);
+  if (range?.complet && Array.isArray(range.donnees) && Array.isArray(range.wilayas)) return range;
+  const chiffres = await compterToutesLesDonnees(donnees);
+  if (chiffres.complet) {
+    await ecrireObjet(cle, JSON.stringify(chiffres), "application/json", "private, max-age=31536000, immutable").catch((erreur) => console.error("wilayas: ensemble non rangé", erreur));
+  }
+  return chiffres;
+}
+
+async function compterToutesLesDonnees(donnees: LigneDonnee[]): Promise<ChiffresWilayas> {
+  const echeance = Date.now() + BUDGET_MS;
   const parSlug = new Map(donnees.map((donnee) => [donnee.slug, donnee]));
 
   // Référentiels : contours et noms des wilayas, population.
@@ -411,6 +440,7 @@ async function calculerChiffresWilayas(): Promise<ChiffresWilayas> {
 
   // Décomptes, donnée par donnée (non redistribuables, population et données par commune exclues).
   const candidates = donnees.filter((donnee) => !estRestreinte(donnee) && !DONNEES_NON_COMPTEES.has(donnee.slug));
+  let echecs = 0;
   const taches = candidates.map((donnee) => async (): Promise<DonneeWilayas | null> => {
     const fichiers = fichiersComptes(donnee.slug, donnee.versions?.fichiers ?? []);
     if (fichiers.length === 0) return null;
@@ -435,6 +465,7 @@ async function calculerChiffresWilayas(): Promise<ChiffresWilayas> {
       };
     } catch (erreur) {
       console.error("wilayas: décompte impossible", donnee.slug, erreur);
+      echecs++;
       return null;
     }
   });
@@ -442,7 +473,8 @@ async function calculerChiffresWilayas(): Promise<ChiffresWilayas> {
 
   return {
     genere_le: new Date().toISOString(),
-    complet,
+    // Une lecture ratée n'est pas « zéro » : le résultat n'est ni gardé longtemps, ni rangé.
+    complet: complet && echecs === 0,
     population_source: tablePopulation ? { slug: DONNEE_POPULATION, annee: anneePopulation } : null,
     wilayas: CODES_WILAYAS.map((code) => ({ code, nom: noms.get(code) ?? { fr: code, ar: null }, population: populations[code] ?? null })),
     donnees: resultats.filter((resultat): resultat is DonneeWilayas => Boolean(resultat && resultat.total > 0)),

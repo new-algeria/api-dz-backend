@@ -11,7 +11,7 @@ import type { LangueDjazAI } from "./langue.js";
  */
 
 /** À augmenter quand les instructions ou les outils changent : les anciennes réponses sont alors ignorées. */
-export const VERSION_REPONSES = 2;
+export const VERSION_REPONSES = 3;
 const DUREE_MS = 7 * 24 * 3600 * 1000;
 
 export interface ReponseGardee {
@@ -25,9 +25,10 @@ export interface ReponseGardee {
 export const estMemorisable = (question: string) =>
   question.length <= 240 && !/\S+@\S+/.test(question) && !/(?:\d[\s.-]?){8,}/.test(question);
 
-export function cleMemoire(question: string, langue: LangueDjazAI, modele: string): string {
+/** `fiche` : donnée affichée quand la question est posée depuis sa page (« résume-moi cette donnée » change de sens). */
+export function cleMemoire(question: string, langue: LangueDjazAI, modele: string, fiche?: string): string {
   const texte = (normaliserTexte(question).match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
-  return createHash("sha256").update(JSON.stringify([VERSION_REPONSES, modele, langue, texte])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([VERSION_REPONSES, modele, langue, texte, ...(fiche ? [fiche] : [])])).digest("hex");
 }
 
 /** Date de mise à jour de chaque donnée citée : un seul changement périme la réponse. */

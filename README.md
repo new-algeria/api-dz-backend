@@ -42,6 +42,9 @@ npm run typecheck
 | `GET /v1/wilayas`, `/v1/wilayas/{code}` | Chiffres par wilaya : nombre de lieux de chaque donnée dans les 69 wilayas, population, rangs (page « Ma wilaya en chiffres » du site) | 6 h (30 s si partiel) | 120/min |
 | `GET /v1/assistant/quota` | Quota quotidien DjazAI du compte connecté | aucun | 30/min/IP |
 | `POST /v1/assistant/query` | DjazAI : réponse Markdown, images et sources, calculée sur les fichiers du catalogue (sans compte pour les questions simples) | aucun | 30/min/IP |
+| `GET /v1/assistant/direct?q=&lng=` | Réponse immédiate à une question simple, sans IA (`reponse: null` sinon) : affichée sous la recherche du site | 30 min | 120/min/IP |
+| `POST /v1/assistant/share` | Crée la page publique d'une réponse signée par l'API | aucun | 10/min/IP |
+| `GET /v1/assistant/shared/:id` (`/share`, `/preview.png?format=lien\|post`) | Réponse partagée : JSON, page pour les robots des réseaux sociaux, image | 10 min | 120/min/IP |
 | `POST /v1/members/registered` | Signale une nouvelle inscription à l'équipe par email (data-dz et New Algeria, connexion requise) | aucun | 10/min/IP |
 | `/v1/admin/*` | Administration (voir plus bas) | aucun | 60/min |
 
@@ -73,7 +76,13 @@ Les réponses servies par le CDN ne comptent pas dans les limites. Les erreurs s
 
 **Changer de modèle** : tout passe par `fournisseur.ts`, au format de l'API Responses (`store: false`), servi aussi par Ollama et vLLM. `DJAZAI_MODEL` suffit pour un autre modèle OpenAI ; pour un autre serveur, `DJAZAI_URL`, `DJAZAI_CLE`, `DJAZAI_EFFORT=aucun` si le modèle ne raisonne pas, et les prix `DJAZAI_PRIX_*` (0 pour un serveur à nous). La clé OpenAI n'est jamais envoyée à une autre adresse.
 
-**Migrations** (dépôt `data-dz`) : `20261101000012_djazai_quota.sql`, puis `20270107000077_djazai_budget.sql`, à appliquer avant ce code. `SUPABASE_SECRET_KEY` et `OPENAI_API_KEY` dans les variables Vercel.
+**Depuis une fiche** : `dataset` (slug de la donnée affichée) dans `POST /v1/assistant/query`. Une question sans sujet (« Combien à Oran ? », « Quelle wilaya en compte le plus ? ») porte alors sur cette donnée, avec ou sans IA ; la mémoire commune en tient compte.
+
+**Partage** (`partage.ts`, `image-reponse.ts`) : chaque réponse qui cite au moins une donnée part avec `partage.signature` (HMAC tiré de `SUPABASE_SECRET_KEY`). `POST /v1/assistant/share` refuse toute réponse modifiée (403 `invalid_signature`) : personne ne peut publier un faux chiffre au nom de data-dz. Jamais de signature pour une question qui contient un email ou un numéro. Même réponse = même lien ; aucun compte enregistré. L'image (1200 × 630, ou 1080 × 1350 avec `format=post`) montre toujours la réserve (recensement partiel, estimation) et dit si la réponse vient d'une IA ; elle est dessinée par resvg, qui lie correctement l'arabe (polices Inter et IBM Plex Sans Arabic dans `assets/`, licence OFL).
+
+**Rapidité** : le résultat complet de `/v1/wilayas` est rangé d'un bloc dans R2 (`exports/wilayas/ensemble/<empreinte>.json`) ; une instance qui démarre le relit en une fois au lieu d'ouvrir une soixantaine de fichiers.
+
+**Migrations** (dépôt `data-dz`) : `20261101000012_djazai_quota.sql`, `20270107000077_djazai_budget.sql`, puis `20270108000078_djazai_partages.sql` (partage ; sans elle, 503 `share_unavailable`, le reste marche), à appliquer avant ce code. `SUPABASE_SECRET_KEY` et `OPENAI_API_KEY` dans les variables Vercel.
 
 **Évaluation** : `npx tsx scripts/djazai/evaluer.ts` pose 50 questions (français, arabe, darja, anglais, pièges) par l'API publique et contrôle sources, images et formulations ; `--sans-ia` ne vérifie que les réponses gratuites. À relancer après un changement de modèle ou d'instructions, en augmentant `VERSION_REPONSES` (`memoire.ts`).
 

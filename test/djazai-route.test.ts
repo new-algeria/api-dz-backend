@@ -205,6 +205,118 @@ describe("DjazAI : POST /v1/assistant/query", () => {
   });
 });
 
+describe("DjazAI : réponse immédiate sous la recherche", () => {
+  const direct = (q: string, lng = "fr") => app.request(`/v1/assistant/direct?q=${encodeURIComponent(q)}&lng=${lng}`, { headers: { "x-real-ip": `203.0.113.${ip++}` } });
+
+  it("répond à quelques mots, dans la langue de la page, gardé en cache et sans rien appeler d'autre", async () => {
+    decor();
+    const reponse = await direct("pharmacies oran");
+    expect(reponse.headers.get("CDN-Cache-Control")).toContain("max-age=1800");
+    const { reponse: corps } = await reponse.json();
+    expect(corps.answer_markdown).toContain("137 pharmacies");
+    expect(corps).toMatchObject({ zone: "31", sources: [{ id: "pharmacies" }], partage: { langue: "fr", ia: false } });
+    expect((await (await direct("pharmacies oran", "en")).json()).reponse.answer_markdown).toContain("In the wilaya of");
+    expect(appels).toHaveLength(0);
+  });
+
+  it("rend null pour le reste, et quand DjazAI est refermé", async () => {
+    decor();
+    expect(await (await direct("eau potable algerie")).json()).toEqual({ reponse: null });
+    vi.spyOn(config, "lireConfig").mockReturnValue({ ...config.lireConfig(), DJAZAI_ACCES: "equipe" });
+    expect(await (await direct("pharmacies oran")).json()).toEqual({ reponse: null });
+  });
+});
+
+describe("DjazAI : question posée depuis une fiche", () => {
+  it("répond sans IA sur la donnée affichée, et la nomme au modèle sinon", async () => {
+    decor();
+    expect(await (await demander("Combien à Oran ?", { dataset: "pharmacies" }, null)).json()).toMatchObject({ mode: "directe", zone: "31" });
+    await demander("Résume-moi cette donnée", { dataset: "pharmacies" });
+    expect(JSON.stringify(vers("/v1/responses")[0].corps)).toContain("Question posée depuis la fiche « Pharmacies d'Algérie » (pharmacies)");
+  });
+});
+
+describe("DjazAI : partage d'une réponse", () => {
+  const partager = (corps: object) =>
+    app.request("/v1/assistant/share", { method: "POST", headers: { "content-type": "application/json", "x-real-ip": `203.0.113.${ip++}` }, body: JSON.stringify(corps) });
+  const aPartager = async (question = "Combien de pharmacies à Oran ?") => {
+    const { answer_markdown, sources, zone, partage } = await (await demander(question, {}, null)).json();
+    return { question, answer_markdown, slugs: sources.map((source: { id: string }) => source.id), zone, ...partage };
+  };
+  /** Table des partages simulée, par-dessus le décor. */
+  function avecTable(retire = false) {
+    decor();
+    const base = globalThis.fetch;
+    const lignes = new Map<string, Record<string, unknown>>();
+    vi.stubGlobal("fetch", async (entree: RequestInfo | URL, options?: RequestInit) => {
+      const url = new URL(String(entree instanceof Request ? entree.url : entree));
+      if (url.pathname !== "/rest/v1/djazai_partages") return base(entree, options);
+      if (options?.method === "POST") {
+        const ligne = JSON.parse(String(options.body));
+        lignes.set(ligne.id, { ...ligne, cree_le: "2026-12-23T10:00:00Z" });
+        return json(null, 201);
+      }
+      const ligne = lignes.get(url.searchParams.get("id")!.slice(3));
+      return json(ligne && !retire ? [ligne] : []);
+    });
+    return lignes;
+  }
+  const lire = (chemin: string) => app.request(`/v1/assistant/shared/${chemin}`, { headers: { "x-real-ip": `203.0.113.${ip++}` } });
+
+  it("crée une page à partir de la réponse signée, sans compte, avec toujours le même lien", async () => {
+    const lignes = avecTable();
+    const corps = await aPartager();
+    const { id } = await (await partager(corps)).json();
+    expect(id).toMatch(/^[a-z2-7]{12}$/);
+    expect((await (await partager(corps)).json()).id).toBe(id);
+    expect(Object.keys(lignes.get(id)!).sort()).toEqual(["cree_le", "ia", "id", "langue", "question", "reponse", "slugs", "zone"]);
+    const page = await lire(id);
+    expect(page.headers.get("CDN-Cache-Control")).toBe("max-age=600");
+    expect(await page.json()).toMatchObject({ id, question: corps.question, ia: false, zone: "31", sources: [{ id: "pharmacies" }] });
+  });
+
+  it("refuse une réponse modifiée ou inventée", async () => {
+    const lignes = avecTable();
+    const corps = await aPartager();
+    for (const faux of [{ answer_markdown: corps.answer_markdown.replace("137", "999") }, { question: "Autre question ?" }, { ia: true }, { signature: "0".repeat(64) }, { signature: "x" }]) {
+      const reponse = await partager({ ...corps, ...faux });
+      expect([reponse.status, (await reponse.json()).code]).toEqual([403, "invalid_signature"]);
+    }
+    expect(lignes.size).toBe(0);
+  });
+
+  it("ne propose pas de partager une question avec un email ou un numéro", async () => {
+    decor({ modele: () => reponseModele({ answer_markdown: "Voici [[pharmacies]].", cited_slugs: ["pharmacies"], image_slugs: [] }) });
+    expect((await (await demander("Pharmacies de a@b.dz ?")).json()).partage).toBeNull();
+    expect((await (await demander("Pharmacies près du 0550 12 34 56 ?")).json()).partage).toBeNull();
+    expect((await (await demander(OUVERTE)).json()).partage).toMatchObject({ ia: true });
+  });
+
+  it("une page retirée par l'équipe ne s'ouvre plus et ne se recrée pas", async () => {
+    avecTable(true);
+    const reponse = await partager(await aPartager());
+    expect([reponse.status, (await reponse.json()).code]).toEqual([403, "share_removed"]);
+    expect((await lire("abcdefghijkl")).status).toBe(404);
+    expect((await lire("PAS-UN-ID")).status).toBe(400);
+  });
+
+  it("donne aux réseaux sociaux un titre, la réserve et l'image, dans les deux formats", async () => {
+    avecTable();
+    const { id } = await (await partager(await aPartager())).json();
+    const html = await (await lire(`${id}/share`)).text();
+    expect(html).toContain('property="og:title" content="Combien de pharmacies à Oran ?"');
+    expect(html).toContain("Recensement partiel");
+    expect(html).toContain(`https://data-dz.com/djazai/answers/${id}?lng=fr`);
+    expect(html).toContain('name="robots" content="noindex"');
+    for (const [format, largeur, hauteur] of [["lien", 1200, 630], ["post", 1080, 1350]] as const) {
+      const image = await lire(`${id}/preview.png?format=${format}`);
+      expect(image.headers.get("content-type")).toBe("image/png");
+      const octets = Buffer.from(await image.arrayBuffer());
+      expect([octets.readUInt32BE(16), octets.readUInt32BE(20)]).toEqual([largeur, hauteur]);
+    }
+  });
+});
+
 describe("DjazAI : changer de modèle", () => {
   it("n'envoie jamais la clé OpenAI à un autre serveur", () => {
     const base = config.lireConfig();

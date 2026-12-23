@@ -195,7 +195,7 @@ export function nettoyerMarkdown(texte: string): string {
 export async function demanderAuModele(
   acces: AccesDonnees,
   appeler: AppelerModele,
-  entree: { question: string; historique: MessageHistorique[]; slugsPrecedents: string[]; maintenant?: Date },
+  entree: { question: string; historique: MessageHistorique[]; slugsPrecedents: string[]; fiche?: string; maintenant?: Date },
   surUsage: (usage: Usage) => void = () => {}
 ): Promise<ResultatModele> {
   const debut = Date.now();
@@ -204,7 +204,8 @@ export async function demanderAuModele(
   const { wilayas } = extraireWilayas(entree.question);
   const proches = donneesProches(entree.question, catalogue);
   const precedentes = entree.historique.length > 0 ? entree.slugsPrecedents.flatMap((slug) => parSlug.get(slug) ?? []).slice(0, 2) : [];
-  const contexte = [...new Map([...precedentes, ...proches].map((donnee) => [donnee.slug, donnee])).values()].slice(0, 5);
+  const fiche = entree.fiche ? parSlug.get(entree.fiche) : undefined;
+  const contexte = [...new Map([...(fiche ? [fiche] : []), ...precedentes, ...proches].map((donnee) => [donnee.slug, donnee])).values()].slice(0, 5);
 
   const instructions = `${REGLES}\n\nCATALOGUE (identifiant | titre | source, période, limites)\n${resumeCatalogue(catalogue)}`;
   const echange: Element[] = [
@@ -215,6 +216,7 @@ export async function demanderAuModele(
         entree.question,
         `\n---\nContexte ajouté par data-dz (pas par l'utilisateur) : nous sommes le ${(entree.maintenant ?? new Date()).toISOString().slice(0, 10)}.`,
         `Langue de ta réponse : ${NOMS_LANGUES[langueDe(entree.question)]}.`,
+        fiche ? `Question posée depuis la fiche « ${texteDans(fiche.titre, "fr")} » (${fiche.slug}) : sauf mention contraire, « cette donnée » et la question parlent d'elle.` : "",
         wilayas.length > 0 ? `Wilayas citées : ${wilayas.map((wilaya) => `${wilaya.nom.fr} (${wilaya.code})`).join(", ")}.` : "",
         contexte.length > 0 ? `Données probablement utiles : ${JSON.stringify(contexte.map(contexteDe))}` : "",
       ].filter(Boolean).join("\n"),
