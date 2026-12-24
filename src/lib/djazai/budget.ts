@@ -47,3 +47,22 @@ export async function depenseDuMois(): Promise<number | null> {
     return null;
   }
 }
+
+/**
+ * Questions auxquelles DjazAI a répondu depuis le début du compteur (décembre 2026) : par le modèle, par calcul ou
+ * par la mémoire. Les réponses de `/v1/assistant/direct` (recherche du site, en cache) n'y sont pas.
+ * Un total seulement, jamais la dépense. `null` si le compteur est illisible : `/v1/stats` répond quand même.
+ */
+export async function questionsRepondues(): Promise<number | null> {
+  try {
+    const { data, error } = await supabaseAdmin().from("djazai_usage_mensuel").select("reponses_ia, reponses_directes, reponses_memoire");
+    if (error) {
+      console.error("DjazAI : questions répondues", error.code, error.message);
+      return null;
+    }
+    return data.reduce((total, mois) => total + mois.reponses_ia + mois.reponses_directes + mois.reponses_memoire, 0);
+  } catch (erreur) {
+    console.error("DjazAI : questions répondues", erreur);
+    return null;
+  }
+}
