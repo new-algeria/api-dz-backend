@@ -68,7 +68,8 @@ async function lireZone(chemin: string, csv: string, zone: string): Promise<Lign
   return lignes;
 }
 
-await mkdir(cache, { recursive: true });
+// `--cache` peut être hors du dossier de sortie (c'est le cas dans la GitHub Action) : les deux sont créés.
+await Promise.all([sortie, cache].map((dossier) => mkdir(dossier, { recursive: true })));
 const lues = await Promise.all(
   Object.entries(ARCHIVES).map(async ([nom, { url, csv, zone }]) => {
     const { chemin, date } = await telecharger(nom, url);
