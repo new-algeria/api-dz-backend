@@ -11,6 +11,7 @@ import {
   versFiche,
 } from "../lib/catalogue.js";
 import { colonnesDe, FORMATS_SORTIE, lignesAPlat } from "../lib/conversion.js";
+import { questionsRepondues } from "../lib/djazai/budget.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
 import { filtrerLignes, LONGUEUR_MAX_RECHERCHE_LIGNES, trierLignes } from "../lib/lignes.js";
 import { lienPaquetComplet, lienTelechargement, lireTableDonnee } from "../lib/fichiers.js";
@@ -606,6 +607,10 @@ routesPubliques.openapi(
           nb_telechargements: z
             .number()
             .openapi({ description: "Téléchargements des données publiées (site et API), depuis le début du suivi" }),
+          nb_questions_djazai: z
+            .number()
+            .nullable()
+            .openapi({ description: "Questions auxquelles DjazAI a répondu depuis décembre 2026 (avec ou sans IA) ; null si le compteur est indisponible" }),
         }),
         "Statistiques"
       ),
@@ -614,6 +619,7 @@ routesPubliques.openapi(
   }),
   async (c) => {
     mettreEnCache(c, "referentiel");
-    return c.json(await chargerStatistiques(), 200);
+    const [statistiques, nb_questions_djazai] = await Promise.all([chargerStatistiques(), questionsRepondues()]);
+    return c.json({ ...statistiques, nb_questions_djazai }, 200);
   }
 );
