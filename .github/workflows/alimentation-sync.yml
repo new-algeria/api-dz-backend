@@ -1,0 +1,133 @@
+# Synchronisation de « Ce qu'on mange en Algérie » (FAO, FAOSTAT, CC BY 4.0, sans clé).
+# Seules les clés API_URL et CLE_SYNCHRO servent à la publication. L'échéance (30 jours) est en base.
+name: Synchro alimentation
+
+on:
+  push:
+    branches: [relecture/alimentation]
+  # Contrôle des PR seulement quand le robot change (chaque contrôle télécharge trois archives de la FAO, ≈ 23 Mo).
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/alimentation/**"
+      - "scripts/commun/**"
+      - "test/alimentation.test.ts"
+      - ".github/workflows/alimentation-sync.yml"
+  schedule:
+    - cron: "41 6 9 * *"
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : calculer et rapporter, ne rien publier"
+        type: boolean
+        default: true
+      forcer:
+        description: "Forcer : ignorer l'échéance"
+        type: boolean
+        default: false
+
+concurrency:
+  group: alimentation-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  controle-branche:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      SYNCHRO_ESSAI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Vérifier les types
+        run: npm run typecheck
+
+      - name: Tester
+        run: npm test
+
+      - name: Valider le workflow
+        run: |
+          python -m pip install --disable-pip-version-check actionlint-py
+          actionlint .github/workflows/alimentation-sync.yml
+
+      - name: Calculer les bilans alimentaires (FAO) en essai
+        id: calcul
+        run: |
+          npx tsx scripts/alimentation/calculer.ts \
+            --sortie "$RUNNER_TEMP/alimentation/sortie" \
+            --cache "$RUNNER_TEMP/alimentation/cache"
+
+      - name: Vérifier la publication sans écrire
+        run: npx tsx scripts/alimentation/publier.ts --essai --sortie "$RUNNER_TEMP/alimentation/sortie"
+
+      - name: Conserver les fichiers calculés
+        if: always() && steps.calcul.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: alimentation-algerie-sortie
+          path: ${{ runner.temp }}/alimentation/sortie/
+          if-no-files-found: error
+          retention-days: 14
+
+  synchro:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
+      SYNCHRO_ESSAI: ${{ inputs.essai }}
+      SYNCHRO_FORCER: ${{ inputs.forcer }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Début de l'exécution
+        run: echo "SYNCHRO_DEBUT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Échéance
+        id: echeance
+        run: npx tsx scripts/alimentation/publier.ts --verifier
+
+      - name: Calculer les bilans alimentaires (FAO)
+        id: calcul
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: |
+          npx tsx scripts/alimentation/calculer.ts \
+            --sortie "$RUNNER_TEMP/alimentation/sortie" \
+            --cache "$RUNNER_TEMP/alimentation/cache"
+
+      - name: Publier et rapporter
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/alimentation/publier.ts --sortie "$RUNNER_TEMP/alimentation/sortie"
+
+      - name: Conserver les fichiers calculés
+        if: always() && steps.calcul.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: alimentation-algerie-sortie
+          path: ${{ runner.temp }}/alimentation/sortie/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Rapporter l'échec
+        if: failure() && steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/alimentation/publier.ts --echec "Échec de la GitHub Action (calcul ou publication), voir les journaux."
