@@ -314,3 +314,11 @@ La donnée `electricite-algerie` extrait les lignes DZA du fichier mondial annue
 - Workflow : `.github/workflows/electricite-sync.yml`, lancé deux fois par mois et réglé via la ligne `electricite` de `synchronisations`.
 - Migration data-dz : `20261115000027_synchro_electricite_ember.sql` (source, licence et ligne de synchronisation).
 - Limites : série annuelle nationale sans ventilation par wilaya ni mesure horaire ; la demande est celle publiée par Ember, et les dernières années peuvent être révisées ou estimées. Voir `scripts/electricite/README.md`.
+
+## Licence
+
+- **Code** : [GNU AGPL v3 ou ultérieure](./LICENSE), © 2025-2026 New Algeria et ses contributeurs. Tu peux l'utiliser, le modifier et le redistribuer. Si tu mets une version modifiée en ligne, propose son code source à ses utilisateurs, sous la même licence. **Appeler l'API publique ne t'oblige à rien** pour le code de ton application.
+- **Données** : elles ne sont pas couvertes par cette licence. Chacune garde celle de sa source, indiquée sur sa fiche et dans l'API, y compris les extraits gardés dans `scripts/`.
+- **Nom, logos et mascotte** : « data-dz », « DjazAI », « New Algeria », leurs logos et le fennec ne sont pas couverts par cette licence. Une version modifiée doit porter un autre nom et une autre identité.
+- **Polices** : Inter et IBM Plex Sans Arabic gardent leur licence (`assets/LICENCE-*.txt`).
+- **Contributions** : en ouvrant une pull request, tu acceptes que ton code soit publié sous la licence du dépôt.
