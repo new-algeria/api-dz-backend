@@ -1,5 +1,6 @@
 {
   "name": "data-dz-api",
+  "license": "AGPL-3.0-or-later",
   "description": "API publique de data-dz (api.data-dz.com) : catalogue, données, conversions et téléchargements signés",
   "private": true,
   "type": "module",
