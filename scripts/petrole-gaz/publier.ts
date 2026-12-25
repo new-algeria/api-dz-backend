@@ -42,6 +42,7 @@ const rapportDonnee = (rapport: Rapport, resultat: Record<string, unknown>) => (
   },
   periode: [rapport.premiere_annee, rapport.derniere_annee],
   derniere_annee: rapport.derniere_annee_chiffres,
+  series_reprises: rapport.series_reprises,
   donnees: {
     [SLUG]: {
       fichiers: { [FICHIER_SERIES]: { total: rapport.nb_lignes }, [FICHIER_BILAN]: { total: rapport.nb_annees } },
@@ -89,6 +90,9 @@ for (const ligne of series) {
 const { annee, petrole_brut_production_kbj: brut, gaz_production_gm3: gaz, part_gaz_exportee_pct: part } = rapport.derniere_annee_chiffres;
 const periode = `${rapport.premiere_annee}–${rapport.derniere_annee}`;
 const chiffres = `${rapport.nb_lignes} valeurs, ${rapport.nb_indicateurs} indicateurs, ${periode}`;
+const reprises = rapport.series_reprises ?? [];
+const finExportations = rapport.periodes.petrole_brut_exportations_kbj[1];
+const exportationsRetirees = reprises.includes("petrole_brut_exportations_kbj");
 const champs = {
   titre: {
     fr: "Pétrole et gaz naturel en Algérie",
@@ -119,7 +123,10 @@ const champs = {
     "",
     "### À savoir",
     "- La répartition entre brut, condensats et LGN change selon les périodes dans les séries de l'EIA (par exemple, de 1992 à 2002, les condensats sont comptés avec les LGN et le brut paraît plus bas). Pour comparer dans le temps, utiliser « Pétrole et autres liquides : production ».",
-    `- Les exportations de brut s'arrêtent en ${rapport.periodes.petrole_brut_exportations_kbj[1]} et celles de gaz commencent en ${rapport.periodes.gaz_exportations_gm3[0]} : l'EIA ne publie pas d'autre année pour l'Algérie. Une valeur absente reste vide, jamais remplacée par zéro.`,
+    ...(exportationsRetirees
+      ? [`- **Exportations de brut : série plus mise à jour.** L'EIA a retiré cette série de son fichier ; data-dz garde ses dernières valeurs publiées, jusqu'en ${finExportations}.`]
+      : []),
+    `- Les exportations de brut s'arrêtent en ${finExportations} et celles de gaz commencent en ${rapport.periodes.gaz_exportations_gm3[0]} : l'EIA ne publie pas d'autre année pour l'Algérie. Une valeur absente reste vide, jamais remplacée par zéro.`,
     "- La dernière année peut être une estimation provisoire de l'EIA, révisée ensuite : la synchronisation reprend chaque mois les valeurs publiées.",
     "- Ce sont des statistiques nationales : ni production par gisement ou par wilaya, ni recettes, ni prix.",
     "",
@@ -145,6 +152,7 @@ const champs = {
     derniere_annee_observee: rapport.derniere_annee,
     nb_observations: rapport.nb_lignes,
     periodes: rapport.periodes,
+    series_non_mises_a_jour: reprises,
     series_mises_a_jour_le: rapport.series_mises_a_jour_le,
     date_fichier_source: rapport.source_modifie_le,
     empreinte_sha256_source: rapport.source_sha256,

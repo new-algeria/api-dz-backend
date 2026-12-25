@@ -32,6 +32,15 @@ export const INDICATEURS = [
 
 export type CleIndicateur = (typeof INDICATEURS)[number]["cle"];
 
+/**
+ * Séries que l'EIA a retirées de son fichier et qui s'arrêtaient déjà bien avant : leurs dernières valeurs publiées,
+ * gardées dans `series-retirees.json`, prennent le relais si la série manque. Toute autre série absente arrête le robot.
+ */
+const SERIES_RETIREES = ["petrole_brut_exportations_kbj"] as const satisfies readonly CleIndicateur[];
+
+/** « INTL.57-4-DZA- » : mêmes produit, activité et pays, quelle que soit l'unité. */
+const PREFIXES_RETIRES = INDICATEURS.filter(({ cle }) => (SERIES_RETIREES as readonly string[]).includes(cle)).map(({ id }) => id.split("-").slice(0, 3).join("-") + "-");
+
 /** Une série telle qu'elle figure dans INTL.txt (une ligne JSON). */
 export interface SerieEia {
   series_id: string;
@@ -65,6 +74,8 @@ export interface Rapport {
   nb_annees: number;
   nb_indicateurs: number;
   periodes: Record<CleIndicateur, [number, number]>;
+  /** Indicateurs absents du fichier de l'EIA, repris de leurs dernières valeurs publiées. */
+  series_reprises: CleIndicateur[];
   derniere_annee_chiffres: Record<string, number | null>;
 }
 
@@ -98,16 +109,28 @@ const PLAGES: Record<CleIndicateur, [number, number]> = {
 };
 
 /** Transforme les séries EIA de l'Algérie en format long (graphique) et en bilan annuel (une ligne par année). */
-export function calculer(series: SerieEia[]): ResultatCalcul {
+export function calculer(series: SerieEia[], retirees: SerieEia[] = []): ResultatCalcul {
   const parId = new Map(series.map((serie) => [serie.series_id, serie]));
   const lignes: LigneSerie[] = [];
   const valeurs = new Map<number, Partial<Record<CleIndicateur, number>>>();
   const periodes = {} as Record<CleIndicateur, [number, number]>;
   const misesAJour: string[] = [];
+  const reprises: CleIndicateur[] = [];
+
+  // Toutes les absentes d'un coup : un message par essai cacherait les suivantes.
+  const absentes = INDICATEURS.filter(({ id, cle }) => {
+    if (parId.get(id)?.data?.length) return false;
+    return !((SERIES_RETIREES as readonly CleIndicateur[]).includes(cle) && retirees.some((retiree) => retiree.series_id === id));
+  });
+  if (absentes.length) throw new Error(`Série EIA absente : ${absentes.map(({ id, fr }) => `${id} (${fr})`).join(", ")}.`);
 
   for (const indicateur of INDICATEURS) {
-    const serie = parId.get(indicateur.id);
-    if (!serie?.data?.length) throw new Error(`Série EIA absente : ${indicateur.id} (${indicateur.fr}).`);
+    let serie = parId.get(indicateur.id);
+    if (!serie?.data?.length) {
+      serie = retirees.find((retiree) => retiree.series_id === indicateur.id);
+      reprises.push(indicateur.cle);
+    }
+    if (!serie?.data?.length) throw new Error(`Série EIA vide : ${indicateur.id}.`);
     if (serie.last_updated) misesAJour.push(serie.last_updated);
     const annees: number[] = [];
     for (const [periode, brute] of serie.data) {
@@ -153,6 +176,7 @@ export function calculer(series: SerieEia[]): ResultatCalcul {
       nb_annees: bilan.length,
       nb_indicateurs: INDICATEURS.length,
       periodes,
+      series_reprises: reprises,
       derniere_annee_chiffres: {
         annee: derniere.annee,
         petrole_brut_production_kbj: derniere.petrole_brut_production_kbj,
@@ -183,7 +207,12 @@ export async function lireSeriesAlgerie(lignes: AsyncIterable<string>): Promise<
   for await (const ligne of lignes) {
     if (!ligne.includes("-DZA-")) continue;
     const id = /"series_id":"([^"]+)"/.exec(ligne)?.[1];
-    if (!id || !voulues.has(id)) continue;
+    if (!id) continue;
+    if (!voulues.has(id)) {
+      // Une série retirée revenue sous un autre identifiant (autre unité, autre code) se verrait ici.
+      if (PREFIXES_RETIRES.some((prefixe) => id.startsWith(prefixe)) && id.endsWith(".A")) console.log(`Autre série de l'EIA proche d'une série retirée : ${id}.`);
+      continue;
+    }
     series.push(JSON.parse(ligne) as SerieEia);
   }
   return series;
@@ -234,7 +263,8 @@ async function principal() {
   const sortie = option("--sortie", join(DOSSIER, "sortie"));
   const { chemin, modifieLe } = await telecharger(cache, process.argv.includes("--sans-cache"));
   const archive = await readFile(chemin);
-  const resultat = calculer(await lireArchive(chemin));
+  const retiree = JSON.parse(await readFile(join(DOSSIER, "series-retirees.json"), "utf8")) as SerieEia;
+  const resultat = calculer(await lireArchive(chemin), [retiree]);
   verifier(resultat);
 
   await mkdir(sortie, { recursive: true });
@@ -255,6 +285,7 @@ async function principal() {
   };
   await writeFile(join(sortie, "rapport.json"), JSON.stringify(rapport, null, 2) + "\n", "utf8");
   const chiffres = rapport.derniere_annee_chiffres;
+  if (rapport.series_reprises.length) console.log(`Séries absentes du fichier de l'EIA, dernières valeurs publiées reprises : ${rapport.series_reprises.join(", ")}.`);
   console.log(
     `${rapport.nb_lignes} valeurs, ${rapport.nb_indicateurs} indicateurs, ${rapport.premiere_annee}–${rapport.derniere_annee}. ` +
       `${chiffres.annee} : ${chiffres.petrole_brut_production_kbj} kb/j de brut, ${chiffres.gaz_production_gm3} Gm³ de gaz, ` +

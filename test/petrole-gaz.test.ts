@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { createInterface } from "node:readline";
 import { describe, expect, it } from "vitest";
@@ -48,6 +49,23 @@ describe("calcul", () => {
     const fausses = toutes();
     fausses[0].data![0] = ["2025", 12];
     expect(() => calculer(fausses)).toThrow(/invraisemblable/);
+  });
+
+  it("reprend les exportations de brut retirées par l'EIA, et elles seules", () => {
+    const retiree = JSON.parse(readFileSync(new URL("../scripts/petrole-gaz/series-retirees.json", import.meta.url), "utf8")) as SerieEia;
+    const sansExportations = toutes().filter((s) => s.series_id !== retiree.series_id);
+    const repris = calculer(sansExportations, [retiree]);
+    expect(repris.rapport).toMatchObject({ nb_indicateurs: 8, series_reprises: ["petrole_brut_exportations_kbj"] });
+    expect(repris.rapport.periodes.petrole_brut_exportations_kbj).toEqual([1980, 2018]);
+    expect(repris.series.filter((ligne) => ligne.code_serie_eia === retiree.series_id)).toHaveLength(39);
+    expect(repris.bilan.find((ligne) => ligne.annee === 2025)?.petrole_brut_exportations_kbj).toBeNull();
+    expect(() => verifier(repris, 2026)).not.toThrow();
+    // La série de l'EIA passe avant l'extrait si elle revient.
+    expect(calculer(toutes(), [retiree]).rapport).toMatchObject({ series_reprises: [], periodes: { petrole_brut_exportations_kbj: [1980, 2025] } });
+    // Une autre série absente arrête toujours le robot, comme une série retirée sans extrait.
+    expect(() => calculer(sansExportations.slice(1), [retiree])).toThrow(/absente/);
+    expect(() => calculer(sansExportations)).toThrow(/absente/);
+    expect(() => calculer(sansExportations.slice(2), [retiree])).toThrow(/INTL\.57-1-.*INTL\.53-1-/);
   });
 
   it("vérification : refuse une série qui s'arrête trop tôt", () => {
