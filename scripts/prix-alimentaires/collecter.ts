@@ -54,6 +54,7 @@ function decodeHtml(value: string): string {
     .replace(/&eacute;/gi, "é").replace(/&egrave;/gi, "è")
     .replace(/&ecirc;/gi, "ê").replace(/&agrave;/gi, "à")
     .replace(/&ccedil;/gi, "ç").replace(/&ocirc;/gi, "ô")
+    .replace(/&rsquo;|&lsquo;/gi, "’").replace(/&oelig;/g, "œ").replace(/&OElig;/g, "Œ")
     .replace(/&uuml;/gi, "ü").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/\s+/g, " ").trim();
 }
