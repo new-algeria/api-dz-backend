@@ -21,11 +21,22 @@ export interface FichierPublie {
   principal?: FormatFichier;
 }
 
+/** Fichiers d'une autre source que la donnée : publiés dans leur propre version, avec leur source et leur licence. */
+export interface GroupeSource {
+  source_slug: string;
+  licence_code: string;
+  notes: string;
+  /** Jamais principaux (règle de l'API). */
+  fichiers: readonly Omit<FichierPublie, "principal">[];
+}
+
 export interface OptionsPublication<R> {
   code: string;
   slug: string;
   migration: string;
   fichiers: readonly FichierPublie[];
+  /** Fichiers d'autres sources (ex. effectifs d'un ministère à côté d'une série de l'UNESCO). */
+  autresSources?: readonly GroupeSource[];
   /** Nom lisible pour les messages d'échec (« la population par âge »). */
   libelle: string;
   /** Champs de la donnée (titre, description, readme, licence…), calculés à partir du rapport. */
@@ -84,7 +95,7 @@ export async function lancerPublication<R extends { nb_lignes: Record<string, nu
 
   // Contrôles communs : chaque tableau annoncé existe et a le bon nombre de lignes.
   for (const [nom, total] of Object.entries(rapport.nb_lignes)) {
-    const fichier = options.fichiers.find((f) => f.nom === nom);
+    const fichier = [...options.fichiers, ...(options.autresSources ?? []).flatMap((g) => g.fichiers)].find((f) => f.nom === nom);
     const format = fichier?.formats.includes("json") ? "json" : (fichier?.formats[0] ?? "json");
     const contenu = JSON.parse(await lire(nom, format)) as unknown[] | { features: unknown[] };
     const n = Array.isArray(contenu) ? contenu.length : contenu.features.length;
@@ -104,29 +115,40 @@ export async function lancerPublication<R extends { nb_lignes: Record<string, nu
 
   const { creee } = await api.enregistrerDonnee(slug, { ...champs, statut: "brouillon" });
   console.log(creee ? "Donnée créée en brouillon." : "Donnée existante mise à jour (statut inchangé).");
-  const comparables = options.fichiers.map((f) => ({ nom: f.nom, format: f.formats[0] }));
-  const actuels = creee ? comparables.map(() => null) : await Promise.all(comparables.map((f) => api.lireFichier(slug, f.nom, f.format)));
-  const cibles = await Promise.all(comparables.map((f) => lire(f.nom, f.format)));
   const normaliser = (texte: string, format: FormatFichier) => (format === "csv" ? texte.replace(/\r\n/g, "\n").trim() : JSON.stringify(JSON.parse(texte)));
-  const identique = (contenu: string | null, cible: string, format: FormatFichier) => contenu !== null && normaliser(contenu, format) === normaliser(cible, format);
-  if (comparables.every((f, i) => identique(actuels[i], cibles[i], f.format))) {
+
+  /** Publie une version si l'un des fichiers a changé ; `null` si tout est identique à la version en ligne. */
+  const publierSiChange = async (fichiers: readonly FichierPublie[], corps: Record<string, unknown>) => {
+    const comparables = fichiers.map((f) => ({ nom: f.nom, format: f.formats[0] }));
+    const actuels = creee ? comparables.map(() => null) : await Promise.all(comparables.map((f) => api.lireFichier(slug, f.nom, f.format)));
+    const cibles = await Promise.all(comparables.map((f) => lire(f.nom, f.format)));
+    if (comparables.every((f, i) => actuels[i] !== null && normaliser(actuels[i], f.format) === normaliser(cibles[i], f.format))) return null;
+    const envois = await Promise.all(
+      fichiers.flatMap((fichier) =>
+        fichier.formats.map(async (format) => ({
+          cle: await api.envoyerFichier(slug, fichier.nom, await lire(fichier.nom, format), format),
+          nom: fichier.nom,
+          format,
+          principal: fichier.principal === format,
+        }))
+      )
+    );
+    const version = await api.publierVersion(slug, { ...corps, fichiers: envois });
+    console.log(`Version ${version.numero} publiée (${version.nb_lignes} lignes principales).`);
+    return version.numero;
+  };
+
+  // Les fichiers de la donnée d'abord (ils portent le principal), puis ceux des autres sources.
+  const versions = [await publierSiChange(options.fichiers, { notes: `${resume}.` })];
+  for (const { source_slug, licence_code, notes, fichiers } of options.autresSources ?? []) {
+    versions.push(await publierSiChange(fichiers, { source_slug, licence_code, notes }));
+  }
+  const version = versions.filter((v) => v !== null).at(-1);
+  if (!version) {
     await rapporter("reussie", `Inchangée : ${resume}.`, { ...base, donnees: { [slug]: { creee, publiee: false } } });
     return;
   }
-
-  const envois = await Promise.all(
-    options.fichiers.flatMap((fichier) =>
-      fichier.formats.map(async (format) => ({
-        cle: await api.envoyerFichier(slug, fichier.nom, await lire(fichier.nom, format), format),
-        nom: fichier.nom,
-        format,
-        principal: fichier.principal === format,
-      }))
-    )
-  );
-  const version = await api.publierVersion(slug, { notes: `${resume}.`, fichiers: envois });
-  console.log(`Version ${version.numero} publiée (${version.nb_lignes} lignes principales).`);
-  await rapporter("reussie", `Version ${version.numero} publiée : ${resume}.`, { ...base, donnees: { [slug]: { creee, publiee: true, version: version.numero } } });
+  await rapporter("reussie", `Version ${version} publiée : ${resume}.`, { ...base, donnees: { [slug]: { creee, publiee: true, version } } });
 }
 
 /** Tableau → CSV (séparateur virgule, guillemets si besoin), colonnes de la première ligne. */
