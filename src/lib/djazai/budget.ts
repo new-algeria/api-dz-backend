@@ -1,3 +1,4 @@
+import { lireConfig } from "../../config.js";
 import { ErreurApi } from "../erreurs.js";
 import { supabaseAdmin } from "../supabase.js";
 import { budgetAtteint } from "./fournisseur.js";
@@ -38,7 +39,7 @@ export async function solderBudget(mois: string | null, ecart: number, mode: Mod
   }
 }
 
-/** Dépense du mois, pour les administrateurs ; `null` si la migration manque. */
+/** Dépense du mois en dollars ; `null` si la migration manque. */
 export async function depenseDuMois(): Promise<number | null> {
   try {
     const { data, error } = await supabaseAdmin().rpc("djazai_depense_du_mois");
@@ -48,10 +49,16 @@ export async function depenseDuMois(): Promise<number | null> {
   }
 }
 
+/** Dépense du mois (au centime) et plafond, publiés dans `/v1/stats` : choix du responsable (décembre 2026). `null` si le compteur est illisible. */
+export async function budgetPublic(): Promise<{ depense_usd: number; plafond_usd: number } | null> {
+  const depense = await depenseDuMois();
+  return depense === null || !Number.isFinite(depense) ? null : { depense_usd: Math.round(depense * 100) / 100, plafond_usd: lireConfig().DJAZAI_BUDGET_MENSUEL };
+}
+
 /**
  * Questions auxquelles DjazAI a répondu depuis le début du compteur (décembre 2026) : par le modèle, par calcul ou
  * par la mémoire. Les réponses de `/v1/assistant/direct` (recherche du site, en cache) n'y sont pas.
- * Un total seulement, jamais la dépense. `null` si le compteur est illisible : `/v1/stats` répond quand même.
+ * `null` si le compteur est illisible : `/v1/stats` répond quand même.
  */
 export async function questionsRepondues(): Promise<number | null> {
   try {

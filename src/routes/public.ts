@@ -11,7 +11,7 @@ import {
   versFiche,
 } from "../lib/catalogue.js";
 import { colonnesDe, FORMATS_SORTIE, lignesAPlat } from "../lib/conversion.js";
-import { questionsRepondues } from "../lib/djazai/budget.js";
+import { budgetPublic, questionsRepondues } from "../lib/djazai/budget.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
 import { filtrerLignes, LONGUEUR_MAX_RECHERCHE_LIGNES, trierLignes } from "../lib/lignes.js";
 import { lienPaquetComplet, lienTelechargement, lireTableDonnee } from "../lib/fichiers.js";
@@ -611,6 +611,10 @@ routesPubliques.openapi(
             .number()
             .nullable()
             .openapi({ description: "Questions auxquelles DjazAI a répondu depuis décembre 2026 (avec ou sans IA) ; null si le compteur est indisponible" }),
+          budget_djazai: z
+            .object({ depense_usd: z.number(), plafond_usd: z.number() })
+            .nullable()
+            .openapi({ description: "Dépense de l'IA de DjazAI depuis le début du mois et plafond mensuel, en dollars ; null si le compteur est indisponible" }),
         }),
         "Statistiques"
       ),
@@ -619,7 +623,7 @@ routesPubliques.openapi(
   }),
   async (c) => {
     mettreEnCache(c, "referentiel");
-    const [statistiques, nb_questions_djazai] = await Promise.all([chargerStatistiques(), questionsRepondues()]);
-    return c.json({ ...statistiques, nb_questions_djazai }, 200);
+    const [statistiques, nb_questions_djazai, budget_djazai] = await Promise.all([chargerStatistiques(), questionsRepondues(), budgetPublic()]);
+    return c.json({ ...statistiques, nb_questions_djazai, budget_djazai }, 200);
   }
 );
