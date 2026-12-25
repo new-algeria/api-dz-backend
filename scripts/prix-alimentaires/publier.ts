@@ -1,10 +1,13 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ClientApi, ErreurAppel } from "../osm/api.js";
+import type { Observation } from "./collecter.js";
+import { dates, derniersReleves, enCsv, fusionner, wilayas } from "./historique.js";
 
 const CODE="prix-alimentaires";
 const SLUG="prix-alimentaires-wilayas";
 const FICHIER="prix-alimentaires-wilayas";
+const HISTORIQUE="historique-prix";
 const args=process.argv.slice(2);
 const option=(nom:string)=>args.includes(nom);
 const essai=option("--essai")||process.env.SYNCHRO_ESSAI==="true";
@@ -29,15 +32,29 @@ if(option("--verifier")){
 }
 if(option("--echec")){await rapporter("echec",value("--echec")||"Échec de collecte.");process.exit(0);}
 const dossier=value("--sortie")||join(import.meta.dirname,"sortie");
-const lignes=JSON.parse(await readFile(join(dossier,FICHIER+".json"),"utf8")) as Record<string,unknown>[];
-const rapport=JSON.parse(await readFile(join(dossier,"rapport.json"),"utf8")) as {nb_observations:number;wilayas:string[];dates:string[];erreurs:unknown[]};
-if(!lignes.length||lignes.length!==rapport.nb_observations) throw new Error("Sortie vide ou incohérente.");
-for(const l of lignes){
+const collectees=JSON.parse(await readFile(join(dossier,FICHIER+".json"),"utf8")) as Observation[];
+const rapport=JSON.parse(await readFile(join(dossier,"rapport.json"),"utf8")) as {nb_observations:number;erreurs:unknown[]};
+if(!collectees.length||collectees.length!==rapport.nb_observations) throw new Error("Sortie vide ou incohérente.");
+for(const l of collectees){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(l.date_observation))||!/^\d{2}$/.test(String(l.code_wilaya))||!String(l.produit||"").trim()) throw new Error("Observation sans date, code wilaya ou produit.");
- for(const k of ["prix_gros_da","prix_detail_da"]) if(l[k]!==null&&(typeof l[k]!=="number"||!Number.isFinite(l[k])||Number(l[k])<0)) throw new Error(`Prix invalide : ${k}`);
+ for(const k of ["prix_gros_da","prix_detail_da"] as const) if(l[k]!==null&&(typeof l[k]!=="number"||!Number.isFinite(l[k])||Number(l[k])<0)) throw new Error(`Prix invalide : ${k}`);
 }
-const dates=rapport.dates;
-const wilayas=rapport.wilayas;
+const existante=await api.lireDonnee(SLUG);
+// Le premier passage repart du fichier principal, seul relevé publié avant l'historique.
+const aFichier=(nom:string)=>Boolean(existante?.fichiers.some(f=>f.nom===nom&&f.format==="json"));
+const dejaHistorique=aFichier(HISTORIQUE);
+const ancienNom=dejaHistorique?HISTORIQUE:aFichier(FICHIER)?FICHIER:null;
+const ancien=ancienNom?await api.lireFichier(SLUG,ancienNom,"json"):null;
+if(existante?.fichiers.length&&!ancienNom) throw new Error("Fichiers publiés sous un nom inconnu : rien n'est publié, pour ne pas perdre l'historique.");
+// Un historique publié mais illisible ne doit jamais être remplacé par le seul relevé du jour.
+if(ancienNom&&!ancien) throw new Error(`Fichier ${ancienNom} illisible : rien n'est publié, pour ne pas perdre l'historique.`);
+const aujourdhui=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Algiers"}).format(new Date());
+const {historique,nouveaux}=fusionner(ancien?JSON.parse(ancien) as Observation[]:[],collectees,aujourdhui);
+const lignes=derniersReleves(historique);
+const releves=new Set(historique.map(o=>`${o.date_observation}|${o.code_wilaya}`));
+const jours=dates(lignes);
+const tousJours=dates(historique);
+const codes=wilayas(lignes);
 const champs={
  titre:{fr:"Prix des produits alimentaires par wilaya",en:"Food prices by province",ar:"أسعار المواد الغذائية حسب الولاية"},
  description:{fr:"Relevés publics des Directions du commerce de wilaya : prix de gros et de détail en dinars algériens, avec date, produit, unité et source. La couverture est partielle et dépend de la publication de relevés publics ; une wilaya absente ne signifie pas un prix nul.",en:"Public price bulletins from provincial trade directorates: wholesale and retail prices in Algerian dinars, with date, product, unit and source. Coverage is partial and depends on public bulletin availability; a missing province does not mean a zero price.",ar:"كشوف الأسعار المنشورة من مديريات التجارة الولائية، بأسعار الجملة والتجزئة بالدينار الجزائري مع التاريخ والمنتج والوحدة والمصدر. التغطية جزئية حسب توفر النشرات المنشورة."},
@@ -48,11 +65,15 @@ const champs={
  url_source:"https://www.commerce.gov.dz/fr/observation-des-prix",
  mots_cles:["prix","alimentation","alimentaire","wilaya","inflation","marché","gros","détail","أسعار","غذاء"],
  frequence_maj:"quotidienne",
- infos_source:{wilayas_couvertes:wilayas,nb_wilayas:wilayas.length,dates,nb_observations:lignes.length,couverture:"partielle",sources_en_erreur:rapport.erreurs.length},
+ infos_source:{wilayas_couvertes:codes,nb_wilayas:codes.length,dates:jours,nb_observations:lignes.length,nb_releves:releves.size,premier_releve:tousJours[0],dernier_releve:jours.at(-1),couverture:"partielle",sources_en_erreur:rapport.erreurs.length},
  readme:[
  "# Prix des produits alimentaires par wilaya",
  "",
  "Une ligne représente un produit observé dans une wilaya à une date donnée. Les prix sont exprimés en DZD, sans conversion ni normalisation d'unités.",
+ "",
+ "## Fichiers",
+ "- `prix-alimentaires-wilayas` : le dernier relevé de chaque wilaya.",
+ "- `historique-prix` : tous les relevés depuis le début du suivi, avec les mêmes colonnes. Les jours sans relevé ne sont jamais complétés.",
  "",
  "## Champs",
  "- `date_observation` : date du relevé publiée par la source (pas la date de collecte).",
@@ -62,7 +83,7 @@ const champs={
  "- `source`, `source_url`, `collecte_le` : traçabilité.",
  "",
  "## Couverture et limites",
- `Couverture initiale : ${wilayas.length} wilaya(s), codes ${wilayas.join(", ")}. Dates observées : ${dates.join(", ")}.`,
+ `Couverture : ${codes.length} wilaya(s), codes ${codes.join(", ")}. Dernier relevé : ${jours.at(-1)}. Historique : ${releves.size} relevé(s) depuis le ${tousJours[0]}.`,
  "La plateforme nationale d'observation des prix du ministère du Commerce est annoncée comme accessible via l'intranet MCIRMN ; elle n'est pas utilisée. Les bulletins nationaux du ministère de l'Agriculture ne sont pas ventilés par wilaya et sont exclus.",
  "Une absence de ligne ne vaut jamais zéro et aucune valeur n'est imputée. Les libellés et unités sources sont conservés ; les comparaisons entre unités différentes ne sont pas valides.",
  "",
@@ -73,14 +94,20 @@ const champs={
  "Les sites sources ne précisent pas de licence ouverte dans les pages collectées. Réutilisation à confirmer auprès des organismes émetteurs ; attribution et liens conservés."
  ].join("\n")
 };
-if(essai||!cle){console.log("Essai : aucune écriture API.");await rapporter("essai",`${lignes.length} observations, ${wilayas.length} wilaya(s).`,{[SLUG]:{nb_observations:lignes.length,wilayas,dates}});process.exit(0);}
-const existante=await api.lireDonnee(SLUG);
+const donnees:Record<string,unknown>={nb_observations:lignes.length,nb_historique:historique.length,nb_releves:releves.size,wilayas:codes,dates:jours};
+if(existante&&!nouveaux.length&&dejaHistorique&&process.env.SYNCHRO_FORCER!=="true"){
+ // Rien de nouveau : pas de version, donc pas de notification aux membres qui suivent la donnée.
+ await rapporter("reussie",`Aucun nouveau relevé (dernier : ${jours.at(-1)}).`,{[SLUG]:{publiee:false,...donnees}});process.exit(0);
+}
+if(essai||!cle){console.log("Essai : aucune écriture API.");await rapporter("essai",`${lignes.length} prix, ${releves.size} relevé(s) dans l'historique, nouveaux : ${nouveaux.join(", ")||"aucun"}.`,{[SLUG]:donnees});process.exit(0);}
 await api.enregistrerDonnee(SLUG,{...champs,...(existante?{}:{statut:"brouillon"})});
-const ancien=existante?await api.lireFichier(SLUG,FICHIER,"json"):null;
-if(ancien&&JSON.stringify(JSON.parse(ancien))===JSON.stringify(lignes)){await rapporter("reussie","Données inchangées.",{[SLUG]:{publiee:false,nb_observations:lignes.length}});process.exit(0);}
-const [json,csv]=await Promise.all([
+const [json,csv,histJson,histCsv]=await Promise.all([
  api.envoyerFichier(SLUG,FICHIER,JSON.stringify(lignes),"json"),
- api.envoyerFichier(SLUG,FICHIER,await readFile(join(dossier,FICHIER+".csv"),"utf8"),"csv")
+ api.envoyerFichier(SLUG,FICHIER,enCsv(lignes),"csv"),
+ api.envoyerFichier(SLUG,HISTORIQUE,JSON.stringify(historique),"json"),
+ api.envoyerFichier(SLUG,HISTORIQUE,enCsv(historique),"csv")
 ]);
-const version=await api.publierVersion(SLUG,{notes:`Relevés publics : ${wilayas.length} wilaya(s), ${lignes.length} observations, dates ${dates.join(", ")}. Couverture partielle.`,fichiers:[{cle:json,nom:FICHIER,format:"json",principal:true},{cle:csv,nom:FICHIER,format:"csv",principal:false}]});
-await rapporter("reussie",`Version ${version.numero} : ${lignes.length} observations, ${wilayas.length} wilaya(s).`,{[SLUG]:{publiee:true,version:version.numero,nb_observations:lignes.length,wilayas,dates}});
+const version=await api.publierVersion(SLUG,{notes:`Relevé du ${jours.at(-1)} : ${lignes.length} prix, ${codes.length} wilaya(s). Historique : ${releves.size} relevé(s) depuis le ${tousJours[0]}. Couverture partielle.`,fichiers:[
+ {cle:json,nom:FICHIER,format:"json",principal:true},{cle:csv,nom:FICHIER,format:"csv",principal:false},
+ {cle:histJson,nom:HISTORIQUE,format:"json",principal:false},{cle:histCsv,nom:HISTORIQUE,format:"csv",principal:false}]});
+await rapporter("reussie",`Version ${version.numero} : ${lignes.length} prix, ${releves.size} relevé(s) dans l'historique.`,{[SLUG]:{publiee:true,version:version.numero,...donnees,nouveaux}});
