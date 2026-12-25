@@ -26,6 +26,11 @@ d'après les statistiques internationales de l'U.S. Energy Information Administr
 
 Écartée : la production totale d'énergie (`INTL.44-1`), dont la part pétrole vaut 0 avant 1984 (trou de la source).
 
+**Série retirée par l'EIA** : `INTL.57-4-DZA-TBPD.A` (exportations de brut) n'est plus dans le fichier groupé depuis
+décembre 2026. Elle s'arrêtait déjà en 2018 : ses dernières valeurs publiées sont gardées dans `series-retirees.json`
+et reprises si la série manque (`SERIES_RETIREES`, `series_reprises` du rapport) ; la fiche dit qu'elle n'est plus mise
+à jour. Si l'EIA la remet, ses valeurs passent avant l'extrait. Toute autre série absente arrête le robot.
+
 ## Fichiers publiés
 
 - `series-annuelles` (principal) : format long `annee`, `indicateur`, `valeur`, `unite`, `code_serie_eia` (courbe avec
