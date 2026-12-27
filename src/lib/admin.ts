@@ -4,6 +4,7 @@ import type { Acteur } from "../types.js";
 import { avecIllustration, SOURCE_FICHIERS } from "./catalogue.js";
 import { decrireTable, lireTable, type FormatSource } from "./conversion.js";
 import { ErreurApi, introuvable } from "./erreurs.js";
+import { enParallele } from "./parallele.js";
 import { filtresRecherche } from "./recherche.js";
 import { ecrireObjet, infosObjet, lienEnvoiSigne, lienSigne, lireObjet, supprimerObjet, urlPublique } from "./r2.js";
 import { supabaseAdmin } from "./supabase.js";
@@ -275,6 +276,8 @@ const TYPES_ENVOI: Record<(typeof FORMATS_ENVOI)[number], string> = {
   ics: "text/calendar",
 };
 export const TAILLE_MAX_FICHIER = 100 * 1024 * 1024;
+/** Fichiers d'une version relus en même temps (un par un, une grosse version dépassait la durée d'une fonction Vercel). */
+const LECTURES_SIMULTANEES = 4;
 
 export async function preparerEnvoi(slug: string, nom: string, format: (typeof FORMATS_ENVOI)[number]) {
   await chargerDonneeAdmin(slug);
@@ -355,9 +358,8 @@ export async function publierVersion(
     throw new ErreurApi(400, "invalid_files", "Exactement un fichier doit être principal.");
   }
 
-  // Un fichier à la fois : jusqu'à 30 fichiers de 100 Mo ne tiendraient pas en mémoire ensemble.
-  const analyses = [];
-  for (const fichier of fichiers) {
+  // Quelques fichiers à la fois : seuls le principal et les calendriers sont gardés en mémoire, les autres passent en flux.
+  const analyses = await enParallele(fichiers, LECTURES_SIMULTANEES, async (fichier) => {
     if (!fichier.cle.startsWith(prefixeDonnee(slug))) {
       throw new ErreurApi(400, "invalid_files", `Clé hors du dossier de la donnée : ${fichier.cle}.`);
     }
@@ -400,13 +402,8 @@ export async function publierVersion(
         }
       }
     }
-    analyses.push({
-      fichier,
-      taille: infos.taille,
-      sha256: empreinte.digest("hex"),
-      description,
-    });
-  }
+    return { fichier, taille: infos.taille, sha256: empreinte.digest("hex"), description };
+  });
   const principal = complement
     ? { nbLignes: versionCourante?.nb_lignes ?? 0, colonnes: versionCourante?.colonnes ?? [], apercu: versionCourante?.apercu ?? [] }
     : analyses.find((analyse) => analyse.fichier.principal)!.description!;
