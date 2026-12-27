@@ -80,7 +80,27 @@ export async function infosObjet(cle: string): Promise<{ taille: number; typeCon
   const reponse = await clientR2().fetch(urlObjet(verifierCle(cle)).toString(), { method: "HEAD" });
   if (reponse.status === 404) return null;
   if (!reponse.ok) throw new Error(`R2 HEAD ${reponse.status} pour ${cle}`);
-  return { taille: Number(reponse.headers.get("content-length") ?? 0), typeContenu: reponse.headers.get("content-type") };
+  const longueur = reponse.headers.get("content-length");
+  // R2 compresse à la volée le JSON et le GeoJSON : la réponse n'annonce alors plus de taille (jamais zéro à sa place).
+  const taille = longueur !== null && !reponse.headers.get("content-encoding") ? Number(longueur) : await tailleParPlage(cle);
+  return { taille, typeContenu: reponse.headers.get("content-type") };
+}
+
+/** Taille lue dans `Content-Range` en demandant un seul octet : une plage n'est jamais compressée. */
+async function tailleParPlage(cle: string): Promise<number> {
+  const reponse = await clientR2().fetch(urlObjet(verifierCle(cle)).toString(), { headers: { Range: "bytes=0-0" } });
+  await reponse.body?.cancel();
+  // Un fichier vide n'a pas de premier octet.
+  if (reponse.status === 416) return 0;
+  const taille = tailleDePlage(reponse.headers.get("content-range"));
+  if (taille === null) throw new Error(`R2 : taille inconnue pour ${cle} (${reponse.status})`);
+  return taille;
+}
+
+/** `bytes 0-0/284` → 284. */
+export function tailleDePlage(entete: string | null): number | null {
+  const total = entete?.match(/\/(\d+)$/)?.[1];
+  return total === undefined ? null : Number(total);
 }
 
 export async function ecrireObjet(
