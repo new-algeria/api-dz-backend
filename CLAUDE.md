@@ -11,6 +11,7 @@ Node 22 obligatoire, y compris en local : sous Node 20, supabase-js plante à la
 - **Aucun secret dans le dépôt.** `.env*` est ignoré sauf `.env.example`. La clé secrète Supabase ne sert que dans `supabaseAdmin()`, après `exigerAdmin`.
 - **Données non redistribuables** (`datasets.diffusion_restreinte`) : jamais de fichier, de ligne ni d'aperçu (`ressources` vide, 403 `not_redistributable` dans `fichiersDe()`), seulement `lien_paquet`. Toute nouvelle route qui lit R2 doit passer par `fichiersDe()` ou vérifier `estRestreinte()`.
 - **Jamais de clé de stockage R2 dans une réponse** : les fichiers sortent par `lienSigne()` (lien de 10 min) derrière `/download`. Le domaine public `files.data-dz.com` est réservé à `web-assets/`.
+- **Taille d'un fichier R2** : toujours par `infosObjet()`. R2 compresse le JSON et le GeoJSON à la volée et n'annonce alors plus de taille ; elle est lue dans `Content-Range`, jamais remplacée par 0.
 - Lectures publiques avec `supabasePublic()` (clé publishable) : la RLS décide de ce qui est visible.
 - Toute réponse publique pose sa politique de cache (`mettreEnCache`) ; toute route admin est `no-store`.
 - Erreurs : lever `ErreurApi` (message sûr à afficher, sans détail interne) ; `onError` répond en `application/problem+json`.
