@@ -222,9 +222,10 @@ La migration `20261114000024_synchro_secheresse_era5_land.sql` du dépôt `data-
 Bouton « Mettre en ligne » de la page de revue du site (`/moderation/submissions/:id`, admins). Corps facultatif : `{"slug": "…", "source_slug": "…"}` (slug tiré du titre sinon, `-2`, `-3`… s'il est pris ; source choisie par l'admin sur le site, `communaute` par défaut).
 1. **Nouvelle donnée** : créée en brouillon avec le contenu de la proposition (source `source_slug`, `url_source` = page de la source, `infos_source` : `soumission_id`, `source_nom`, `periode`). Titre français repris de l'anglais ou de l'arabe s'il manque.
    **Mise à jour** : nouvelle version de la donnée visée (métadonnées inchangées ; refusée pour une source synchronisée).
-2. Fichiers lus dans le bucket privé Supabase `soumissions` et copiés dans `datasets/<slug>/<horodatage>/` : CSV, JSON, GeoJSON tels quels, Excel converti en CSV (première feuille) ; PDF, ZIP, XML ignorés (listés dans `fichiers_ignores`). Principal : le premier GeoJSON, sinon CSV, sinon JSON. Aucun fichier lisible : 422 `no_usable_file`.
+2. Fichiers lus dans le bucket privé Supabase `soumissions` et copiés (3 à la fois) dans `datasets/<slug>/proposition-<id>/` : CSV, JSON, GeoJSON tels quels, Excel converti en CSV (première feuille) ; PDF, ZIP, XML ignorés (listés dans `fichiers_ignores`). Principal : le premier GeoJSON, sinon CSV, sinon JSON. Aucun fichier lisible : 422 `no_usable_file`.
 3. Version publiée (`/versions`), donnée passée en `publie`, puis `rpc("marquer_soumission_publiee")` : la base notifie l'auteur (et l'email part si configuré).
 En cas d'erreur, une nouvelle donnée à moitié créée est supprimée avec ses fichiers : on peut relancer.
+**Reprise** : si Vercel coupe la requête (504, gros fichiers), relancer reprend le brouillon de cette proposition (retrouvé par `infos_source.soumission_id`) au lieu d'en créer un autre, et ne recopie que les fichiers absents de R2 ou de taille différente. Si sa version existe déjà, il ne reste qu'à publier et marquer la proposition.
 
 ### Script de synchronisation : séquence
 
