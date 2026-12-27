@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@resvg/resvg-js": "^2.6.2",
     "@scalar/hono-api-reference": "^0.9.48",
     "@supabase/supabase-js": "^2.109.0",
@@ -31,6 +32,7 @@
   },
   "devDependencies": {
     "@hono/node-server": "^1.19.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.10.0",
     "@types/papaparse": "^5.3.15",
     "tsx": "^4.23.0",

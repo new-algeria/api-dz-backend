@@ -105,8 +105,11 @@ const MOTS_IGNORES = new Set(
   )
 );
 
-/** Données les plus proches de la question, avec leurs colonnes : souvent assez pour interroger un fichier directement. */
-export function donneesProches(question: string, catalogue: DonneeDjazAI[], nombre = 4): DonneeDjazAI[] {
+/**
+ * Données les plus proches de la question, avec leurs colonnes : souvent assez pour interroger un fichier directement.
+ * `approche` à `false` : sans les fautes de frappe (« pluie » ne trouve plus « plus »).
+ */
+export function donneesProches(question: string, catalogue: DonneeDjazAI[], nombre = 4, approche = true): DonneeDjazAI[] {
   const mots = [...new Set((question.match(/[\p{L}\p{N}]+/gu) ?? []).filter((mot) => mot.length > 2 && !MOTS_IGNORES.has(racinesDe(mot)[0] ?? "")))].slice(0, 12);
   const analyses = mots.map((mot) => analyserRecherche(mot)).filter((analyse) => analyse.mots.length > 0);
   if (analyses.length === 0) return [];
@@ -115,7 +118,7 @@ export function donneesProches(question: string, catalogue: DonneeDjazAI[], nomb
       const titre = indexerDonnee([...Object.values(donnee.titre ?? {}), donnee.slug]);
       const tout = indexerDonnee([...Object.values(donnee.titre ?? {}), ...Object.values(donnee.description ?? {}), ...(donnee.mots_cles ?? []), donnee.slug]);
       const score = analyses.reduce((somme, analyse) => {
-        if (!correspond(analyse, tout)) return somme;
+        if (!correspond(analyse, tout, approche)) return somme;
         return somme + [6, 5, 3, 1][pertinence(analyse, titre)];
       }, 0);
       return { donnee, score };
