@@ -56,6 +56,11 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   // Une ligne par wilaya (heures de prière, réserves d'eau GRACE) : des mesures, pas un inventaire de lieux.
   "horaires-priere-ramadan",
   "reserves-eau-grace",
+  // Une ligne par wilaya (occupation du sol, potentiel solaire et éolien) ou par pays (partenaires) : « 1, 1er / 69 » partout.
+  "occupation-sol-wilayas",
+  "potentiel-solaire-wilayas",
+  "potentiel-eolien-wilayas",
+  "partenaires-algerie",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */
@@ -388,7 +393,7 @@ function fichiersUtiles(donnee: LigneDonnee): FichierInterne[] {
 /** Empreinte de tout ce dont dépend le résultat complet (données publiées, titres, sources, fichiers comptés). */
 export function empreinteEnsemble(donnees: LigneDonnee[]): string {
   const parts = donnees.map((d) => [d.slug, d.titre, d.categorie_slug, d.diffusion_restreinte ?? false, d.sources, fichiersUtiles(d).map(empreinteFichier)]);
-  return createHash("sha256").update(JSON.stringify([VERSION_DECOMPTE, parts])).digest("hex").slice(0, 32);
+  return createHash("sha256").update(JSON.stringify([VERSION_DECOMPTE, [...DONNEES_NON_COMPTEES], parts])).digest("hex").slice(0, 32);
 }
 
 /**
