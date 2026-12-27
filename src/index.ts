@@ -15,6 +15,7 @@ import { ErreurApi, RedirectionDonnee, reponseProbleme } from "./lib/erreurs.js"
 import { LIMITES } from "./middleware/limite-debit.js";
 import { routesAdmin } from "./routes/admin.js";
 import { routesAssistant } from "./routes/assistant.js";
+import { routesConnecteur } from "./routes/connecteur.js";
 import { routesMembres } from "./routes/membres.js";
 import { routesPubliques } from "./routes/public.js";
 import type { EnvApp } from "./types.js";
@@ -91,6 +92,7 @@ app.get("/", (c) => {
     description: "Données ouvertes sur l'Algérie : catalogue, enregistrements, conversions et assistant DjazAI.",
     documentation: `${lireConfig().URL_API}/docs`,
     openapi: `${lireConfig().URL_API}/openapi.json`,
+    connecteur_ia: `${lireConfig().URL_API}/mcp`,
     site: "https://data-dz.com",
     limites: Object.fromEntries(Object.entries(LIMITES).filter(([famille]) => famille !== "admin").map(([famille, l]) => [famille, `${l.requetes} requêtes / ${l.fenetre} s / IP`])),
     exemples: [
@@ -110,6 +112,7 @@ app.get("/health", (c) => {
 
 app.route("/", routesPubliques);
 app.route("/", routesAssistant);
+app.route("/", routesConnecteur);
 app.route("/", routesMembres);
 app.route("/", routesAdmin);
 
@@ -127,6 +130,7 @@ app.doc31("/openapi.json", (c) => ({
       "API publique et gratuite des données ouvertes sur l'Algérie publiées sur [data-dz.com](https://data-dz.com).\n\n" +
       "**Sans clé**, mais limitée par adresse IP (en-têtes `RateLimit`, `RateLimit-Policy`, `Retry-After` en cas de 429). " +
       "Les réponses sont mises en cache par le CDN : réutilisez-les plutôt que de les redemander.\n\n" +
+      "**Dans un assistant IA** (Claude, ChatGPT…) : ajoutez le connecteur `https://api.data-dz.com/mcp` (protocole MCP, sans connexion, lecture seule).\n\n" +
       "Erreurs au format RFC 9457 (`application/problem+json`). Respectez la licence et l'attribution de chaque donnée (`licence`, `source`).",
     contact: { name: "New Algeria", url: "https://newalgeria.org" },
   },

@@ -17,6 +17,8 @@ export const LIMITES = {
   // Une adresse IP est souvent partagée (réseau mobile, campus) : le coût, lui, est tenu par le budget et le quota par membre.
   assistant: { requetes: 30, fenetre: 60 },
   compte: { requetes: 10, fenetre: 60 },
+  // Claude et ChatGPT appellent depuis quelques adresses communes à tous leurs utilisateurs, avec 5 à 8 requêtes par question.
+  connecteur: { requetes: 300, fenetre: 60 },
 } as const;
 
 export type FamilleLimite = keyof typeof LIMITES;

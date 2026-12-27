@@ -77,11 +77,15 @@ function tailleLisible(octets: number | null): string {
   return `${(octets / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`;
 }
 
+/** Mentions à reproduire pour des sources données par leur identifiant. */
+export const mentionsDesSources = (slugs: Iterable<string>): string[] =>
+  [...new Set(slugs)].map((slug) => MENTIONS[slug]).filter((mention): mention is string => Boolean(mention));
+
 export function mentionsObligatoires(description: DescriptionPaquet): string[] {
   const slugs = new Set<string>();
   if (description.source?.slug) slugs.add(description.source.slug);
   for (const fichier of description.fichiers) if (fichier.source?.slug) slugs.add(fichier.source.slug);
-  return [...slugs].map((slug) => MENTIONS[slug]).filter((mention): mention is string => Boolean(mention));
+  return mentionsDesSources(slugs);
 }
 
 function licenceTexte(description: DescriptionPaquet): string {

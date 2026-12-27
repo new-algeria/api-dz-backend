@@ -45,6 +45,7 @@ npm run typecheck
 | `GET /v1/assistant/direct?q=&lng=` | Réponse immédiate à une question simple, sans IA (`reponse: null` sinon) : affichée sous la recherche du site | 30 min | 120/min/IP |
 | `POST /v1/assistant/share` | Crée la page publique d'une réponse signée par l'API | aucun | 10/min/IP |
 | `GET /v1/assistant/shared/:id` (`/share`, `/preview.png?format=lien\|post`) | Réponse partagée : JSON, page pour les robots des réseaux sociaux, image | 10 min | 120/min/IP |
+| `POST /mcp` | **Connecteur pour les assistants IA** (Claude, ChatGPT…, protocole MCP) : 4 outils en lecture seule, sans compte (voir « Connecteur pour les assistants IA »). `GET` dans un navigateur : page de l'API du site | aucun | 300/min/IP |
 | `POST /v1/members/registered` | Signale une nouvelle inscription à l'équipe par email (data-dz et New Algeria, connexion requise) | aucun | 10/min/IP |
 | `/v1/admin/*` | Administration (voir plus bas) | aucun | 60/min |
 
@@ -85,6 +86,16 @@ Les réponses servies par le CDN ne comptent pas dans les limites. Les erreurs s
 **Migrations** (dépôt `data-dz`) : `20261101000012_djazai_quota.sql`, `20270107000077_djazai_budget.sql`, à appliquer avant ce code ; puis `20270108000078_djazai_partages.sql` (partage), qui peut arriver après : sans elle, partager répond 503 `share_unavailable` et le reste marche. `SUPABASE_SECRET_KEY` et `OPENAI_API_KEY` dans les variables Vercel.
 
 **Évaluation** : `npx tsx scripts/djazai/evaluer.ts` pose 50 questions (français, arabe, darja, anglais, pièges) par l'API publique et contrôle sources, images et formulations ; `--sans-ia` ne vérifie que les réponses gratuites. À relancer après un changement de modèle ou d'instructions, en augmentant `VERSION_REPONSES` (`memoire.ts`).
+
+### Connecteur pour les assistants IA (`/mcp`)
+
+`https://api.data-dz.com/mcp` : une personne colle cette adresse dans son assistant (Claude : Réglages → Connecteurs → Ajouter un connecteur personnalisé, sans connexion), qui vient ensuite lire et calculer sur nos données. C'est l'assistant de la personne qui rédige : aucun appel à un modèle, aucun coût d'IA, aucun lien avec le budget ni le quota de DjazAI.
+
+- **Outils** (`src/lib/connecteur.ts`, testés avec le client officiel par `test/connecteur.test.ts`) : `search_datasets`, `get_dataset`, `get_wilaya_figures`, `query_dataset`. Ce sont ceux de DjazAI (`src/lib/djazai/outils.ts`) sous d'autres noms, donc les mêmes calculs, les mêmes limites et le même refus des données non redistribuables. Chaque résultat porte `sources` : page data-dz (ouverte sur la wilaya demandée), source d'origine, licence, mentions obligatoires, avertissement (recensement partiel, estimation).
+- **Protocole** (`src/routes/connecteur.ts`, `@modelcontextprotocol/server` v2, chargé au premier appel) : sans état, une réponse par requête (flux refermé aussitôt pour les anciens clients) ; versions 2025 et 2026-07-28 de la norme sur la même adresse. Lots et abonnements refusés, 64 Ko au plus par requête.
+- **Limite** : 300 requêtes par minute et par adresse, car Claude et ChatGPT appellent depuis quelques adresses communes à tous leurs utilisateurs. Un résultat déjà calculé est gardé 10 minutes par instance.
+- **Vie privée** : ni la question ni les arguments ne sont enregistrés ; le journal ne contient que le nom de l'outil et l'issue.
+- **Essayer** : `npm run dev`, puis `npx @modelcontextprotocol/inspector` sur `http://localhost:3000/mcp`.
 
 ### Données non redistribuables
 Colonne `datasets.diffusion_restreinte` (migration `20261031000011_diffusion_restreinte.sql` du dépôt data-dz, **à appliquer avant de déployer**), écrite à la main dans le SQL Editor (aujourd'hui : `poste`, `protection-civile`). La fiche reste publique (métadonnées, colonnes, nombre de lignes), mais `ressources` est vide, `version.apercu` vaut `null`, et `/data`, `/sample`, `/download` répondent **403 `not_redistributable`** sans jamais lire R2. Le catalogue et la fiche portent `diffusion_restreinte` et `lien_paquet` (paquet npm de la source, tiré de `infos_source.paquet`, sinon de `url_source` si c'est une page npm) : le site l'affiche à la place du téléchargement.
