@@ -110,6 +110,19 @@ Un fichier existe sur R2 dans un ou plusieurs formats d'origine (JSON, GeoJSON, 
 - CSV avec BOM UTF-8 (arabe lisible dans Excel), protection contre l'injection de formules (les numéros `+213…` restent intacts).
 - XLSX : feuille `data` + feuille `about` (titre, source, licence, lien vers la fiche).
 
+## Limite de débit
+
+`src/middleware/limite-debit.ts` : par adresse IP (préfixe /64 en IPv6) et par famille de routes, fenêtre fixe de 60 s. Au-delà : 429 `rate_limited`, avec `RateLimit`, `RateLimit-Policy` et `Retry-After`.
+
+| Familles | Où l'on compte | Commandes Upstash par requête |
+|---|---|---|
+| `assistant`, `compte`, `admin` (`FAMILLES_REDIS`) | Upstash Redis, commun à toutes les instances | 2 (3 pour la première de la minute, 0 une fois l'adresse refusée) |
+| `lecture`, `donnees`, `telechargement`, `connecteur` | Mémoire de l'instance | 0 |
+
+- **Le compteur en mémoire est propre à chaque instance Vercel, donc approximatif** : avec deux instances, une adresse peut faire jusqu'à deux fois plus de requêtes. La règle *Rate limit* du Firewall Vercel reste devant toute l'API. 10 000 adresses au plus par famille : au-delà, la plus ancienne est oubliée.
+- **Redis en panne** (erreur, quota épuisé, ou pas de réponse en 1 s) : la même limite est tenue en mémoire. Redis n'est plus appelé pendant 60 s, puis une seule requête l'essaie. Une ligne de journal par panne et par instance, avec sa cause, sans jeton, URL ni adresse IP.
+- Offre gratuite d'Upstash : 500 000 commandes par mois. Ajouter une famille à `FAMILLES_REDIS` seulement si elle coûte de l'argent, envoie un email ou touche à l'administration.
+
 ## Administration et synchronisation
 
 `Authorization: Bearer <jeton>` : session Supabase d'un membre `admin` (ou dont le rôle porte la permission de la route : `synchro.gerer` pour `/v1/admin/sync`, sinon `donnees.gerer` ; rôles personnalisés de la migration `20261102000016` du dépôt data-dz, lus par `droitsMembre()`), ou `CLE_SYNCHRO` pour les scripts de synchronisation (GeoAlgeria, OpenStreetMap).
@@ -265,7 +278,7 @@ Chaque lundi à 8 h 13 (heure d'Alger), le workflow `.github/workflows/resume-he
 ## Mise en production (une fois)
 
 1. **Vercel** (projet déjà relié à `api.data-dz.com`) : Settings → Build & Deployment → Framework Preset **Hono** (aussi fixé par `vercel.json`), sans commande de build ni dossier de sortie personnalisés. Settings → Functions → **région** = celle de la base Supabase. Ajouter les variables de `.env.example`, dont `OPENAI_API_KEY` pour activer DjazAI.
-2. **Upstash** (recommandé) : Vercel → Storage → Upstash Redis, relié au projet.
+2. **Upstash** (recommandé) : Vercel → Storage → Upstash Redis, relié au projet. Sert aux familles sensibles seulement (voir « Limite de débit »).
 3. **Vercel Firewall** → règle *Rate limit* (1 incluse en Hobby) : par IP, 300 requêtes / 60 s, action 429, devant toute l'API.
 4. **R2 → bucket `data-dz` → Settings → CORS** :
    ```json
