@@ -1,15 +1,15 @@
-"""Tests unitaires des calculs de hauteur : python -m unittest discover -s scripts/batiments-3d."""
-
+"""Tests unitaires du pipeline de préparation et d'enrichissement des bâtiments 3D."""
 import unittest
 
 import numpy as np
 
-from hauteurs import identifiant_batiment, statistiques_pixels\nimport collecter
+from hauteurs import identifiant_batiment, statistiques_pixels
+import collecter
 
 
 class TestStatistiquesPixels(unittest.TestCase):
     def test_mediane_et_dispersion(self):
-        resultat = statistiques_pixels(np.ma.array([[10.0, 12.0], [14.0, 0.0]], mask=[[False, False], [False, False]]))
+        resultat = statistiques_pixels(np.array([[10.0, 12.0], [14.0, 0.0]]))
         self.assertEqual(resultat["height_m"], 12.0)
         self.assertEqual(resultat["height_p90_m"], 13.6)
         self.assertEqual(resultat["height_pixel_count"], 3)
@@ -41,10 +41,6 @@ class TestIdentifiant(unittest.TestCase):
         self.assertEqual(identifiant_batiment({}, "oran", 42), "oran-000000042")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestIndexS2(unittest.TestCase):
     def test_tuiles_v3_sont_des_polygones_valides(self):
         for token in collecter.TOKENS_V3:
@@ -53,4 +49,5 @@ class TestIndexS2(unittest.TestCase):
             self.assertGreater(geometrie.area, 0, token)
 
 
-\n\nif __name__ == "__main__":\n    unittest.main()\n
+if __name__ == "__main__":
+    unittest.main()
