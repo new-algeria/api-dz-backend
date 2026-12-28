@@ -22,6 +22,8 @@ const POLITIQUES = {
   partiel: { navigateur: "no-cache", cdn: "max-age=30" },
   /** Réponse partagée de DjazAI : cache court, pour qu'une page retirée par l'équipe disparaisse vite. */
   partage: { navigateur: "public, max-age=60", cdn: "max-age=600" },
+  /** Tuile d'un modèle 3D : l'adresse contient l'empreinte du fichier, son contenu ne change donc jamais. */
+  tuile: { navigateur: "public, max-age=604800, immutable", cdn: "max-age=2592000" },
   /** Documentation et OpenAPI. */
   documentation: { navigateur: "public, max-age=300", cdn: "max-age=3600, stale-while-revalidate=86400" },
 } as const;

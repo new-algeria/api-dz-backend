@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { champs, controler, FICHIERS, resume, type RapportBatiments3D } from "../scripts/batiments-3d/contenu.js";
+
+const ville = (code: string, nom: string, batiments: number, satellites: string[] = []) => ({
+  code, ville: nom, batiments, satellites, part_avec_hauteur_pct: 88.3, hauteur_mediane_m: 7.6, hauteur_p90_m: 14, immeubles_19m_et_plus: 1234,
+  emprise_km2: 100, surface_km2: 1089, communes: 60, tuiles: 1402,
+});
+const rapport: RapportBatiments3D = {
+  annee_hauteur: 2023, seuil_confiance: 0.75, seuil_presence: 0.5, ecart_max_m: 200, satellite_batiments_min: 10_000, satellite_ecart_max_m: 1500,
+  batiments: 1_016_000, octets_max: 60_000_000,
+  villes: [ville("alger", "Alger", 752_233, ["Meftah", "Boufarik"]), ville("oran", "Oran", 168_000), ville("constantine", "Constantine", 95_101, ["El Khroub", "Ali Mendjeli"])],
+  nb_lignes: { "hauteurs-communes": 90, "contours-agglomerations": 7, "fichiers-3d": 6 },
+};
+
+describe("bâtiments en 3D", () => {
+  it("a un seul fichier principal, un tableau, et les trois modèles", () => {
+    expect(FICHIERS.filter((f) => "principal" in f).map((f) => f.nom)).toEqual(["hauteurs-communes"]);
+    expect(FICHIERS.filter((f) => (f.formats as readonly string[]).includes("3tz")).map((f) => f.nom)).toEqual(["modele-3d-alger", "modele-3d-oran", "modele-3d-constantine"]);
+  });
+
+  it("dit que les hauteurs sont estimées et que le périmètre n'est pas officiel", () => {
+    const { readme, licence_code, infos_source, description } = champs(rapport);
+    expect(readme).toContain("**1 016 000 bâtiments**");
+    expect(readme).toContain("| Alger | 752 233 |");
+    expect(readme).toContain("Meftah et Boufarik pour Alger ; El Khroub et Ali Mendjeli pour Constantine");
+    expect(readme).toContain("jamais des mesures");
+    expect(readme).toContain("**calculé, pas officiel**");
+    expect(readme).toContain("GeoAlgeria par Yasser's studio");
+    expect(readme).toContain("données Copernicus Sentinel modifiées");
+    expect(description.fr).toContain("hauteur estimée");
+    expect(licence_code).toBe("ODbL-1.0");
+    expect(infos_source.nb_enregistrements).toBe(1_016_000);
+    expect(resume(rapport)).toContain("Alger 752 233");
+  });
+
+  it("bloque une ville absente, un raster manquant ou un fichier trop gros", () => {
+    const avec = (i: number, v: object) => ({ ...rapport, villes: rapport.villes.map((x, k) => (k === i ? { ...x, ...v } : x)) });
+    expect(() => controler(rapport)).not.toThrow();
+    expect(() => controler({ ...rapport, villes: rapport.villes.slice(0, 2) })).toThrow(/constantine/);
+    expect(() => controler(avec(0, { batiments: 90_000 }))).toThrow(/ordre de grandeur/);
+    expect(() => controler(avec(1, { part_avec_hauteur_pct: 20 }))).toThrow(/raster manquant/);
+    expect(() => controler(avec(2, { hauteur_mediane_m: 60 }))).toThrow(/invraisemblable/);
+    expect(() => controler({ ...rapport, octets_max: 120_000_000 })).toThrow(/100 Mo/);
+  });
+});

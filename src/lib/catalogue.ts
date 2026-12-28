@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PostgrestError } from "@supabase/supabase-js";
 import { lireConfig } from "../config.js";
 import { FORMATS_SORTIE, type FormatSortie } from "./conversion.js";
@@ -412,6 +413,14 @@ export interface OrigineDonnee {
  * `source` et `licence_code` : ceux du fichier, sinon ceux de la donnée (une donnée GeoAlgeria peut porter
  * des fichiers OpenStreetMap ; la fiche propose alors de choisir la source à télécharger).
  */
+const FORMATS_TABLEAU: readonly string[] = ["geojson", "json", "csv"];
+const FORMATS_BINAIRES = ["parquet", "3tz"] as const;
+
+/** Partie de l'adresse d'un modèle 3D qui change avec son contenu : ses tuiles peuvent rester en cache. */
+export function empreinteModele(fichier: Pick<FichierInterne, "sha256" | "cle_stockage">): string {
+  return createHash("sha256").update(fichier.sha256 ?? fichier.cle_stockage).digest("hex").slice(0, 16);
+}
+
 export function ressourcesDe(slug: string, fichiers: FichierInterne[], origine: OrigineDonnee = { source: null, licence_code: null }) {
   const groupes = new Map<string, FichierInterne[]>();
   for (const fichier of fichiers) {
@@ -432,10 +441,16 @@ export function ressourcesDe(slug: string, fichiers: FichierInterne[], origine: 
           format: fichier.format,
           taille_octets: fichier.taille_octets,
           url: urlTelechargement(slug, nom, fichier.format, true),
+          // Modèle 3D : adresse à donner à une visionneuse 3D Tiles (CesiumJS…), qui lit les tuiles une à une.
+          ...(fichier.format === "3tz" ? { tileset: `${lireConfig().URL_API}/v1/datasets/${slug}/3d/${encodeURIComponent(nom)}/${empreinteModele(fichier)}/tileset.json` } : {}),
         })),
         // Tous les formats sont proposés ; une conversion impossible (pas de tableau, pas de coordonnées
         // pour un GeoJSON) répond 422 avec un message clair.
-        telechargements: FORMATS_SORTIE.map((format) => ({
+        // Un fichier binaire seul (GeoParquet, modèle 3D) ne se convertit pas : on ne propose que lui.
+        telechargements: (natifs.some((format) => FORMATS_TABLEAU.includes(format)) || !FORMATS_BINAIRES.some((format) => natifs.includes(format))
+          ? FORMATS_SORTIE
+          : FORMATS_BINAIRES.filter((format) => natifs.includes(format))
+        ).map((format: FormatSortie | (typeof FORMATS_BINAIRES)[number]) => ({
           format,
           natif: natifs.includes(format),
           url: urlTelechargement(slug, nom, format),

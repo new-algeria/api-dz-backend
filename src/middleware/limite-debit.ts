@@ -13,6 +13,8 @@ export const LIMITES = {
   lecture: { requetes: 120, fenetre: 60 },
   donnees: { requetes: 30, fenetre: 60 },
   telechargement: { requetes: 30, fenetre: 60 },
+  // Un modèle 3D se lit par petites tuiles : une centaine à l'ouverture, puis à chaque déplacement (presque toutes en cache CDN).
+  tuiles: { requetes: 1_500, fenetre: 60 },
   admin: { requetes: 60, fenetre: 60 },
   // Une adresse IP est souvent partagée (réseau mobile, campus) : le coût, lui, est tenu par le budget et le quota par membre.
   assistant: { requetes: 30, fenetre: 60 },

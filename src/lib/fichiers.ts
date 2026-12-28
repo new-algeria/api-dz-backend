@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chargerFicheInterne, estRestreinte, lienPaquet, nomFichier, URL_SITE, type FichierInterne } from "./catalogue.js";
+import { chargerFicheInterne, empreinteModele, estRestreinte, lienPaquet, nomFichier, URL_SITE, type FichierInterne } from "./catalogue.js";
 import { convertir, lireTable, TYPES_CONTENU, type FormatSortie, type FormatSource, type Table } from "./conversion.js";
 import { ErreurApi, introuvable } from "./erreurs.js";
 import { ecrireObjet, infosObjet, lienSigne, lireObjet } from "./r2.js";
@@ -17,7 +17,7 @@ const FORMATS_SOURCE: FormatSource[] = ["geojson", "json", "csv"];
  * seul le format d'origine reste téléchargeable. Le plus gros fichier actuel pèse 15 Mo.
  */
 export const TAILLE_MAX_CONVERSION = 60 * 1024 * 1024;
-const TYPES_NATIFS: Record<string, string> = { ...TYPES_CONTENU, xml: "application/xml", zip: "application/zip", pdf: "application/pdf", ics: "text/calendar" };
+const TYPES_NATIFS: Record<string, string> = { ...TYPES_CONTENU, xml: "application/xml", zip: "application/zip", pdf: "application/pdf", ics: "text/calendar", parquet: "application/vnd.apache.parquet", "3tz": "application/vnd.maxar.archive.3tz+zip" };
 
 async function fichiersDe(slug: string, nom?: string) {
   const resultat = await chargerFicheInterne(slug);
@@ -65,10 +65,12 @@ async function lireSource(fichier: FichierInterne & { format: FormatSource }): P
  * Format d'origine : lien direct. Sinon : conversion une seule fois par version du fichier,
  * rangée dans `exports/<empreinte>/`, puis lien vers ce fichier.
  */
-type FormatNatif = "ics" | "pdf" | "xml" | "zip";
+/** Formats livrés seulement tels quels, sans conversion. */
+export const FORMATS_NATIFS = ["ics", "pdf", "xml", "zip", "parquet", "3tz"] as const;
+type FormatNatif = (typeof FORMATS_NATIFS)[number];
 
 function estFormatNatif(format: FormatSortie | FormatNatif): format is FormatNatif {
-  return format === "ics" || format === "pdf" || format === "xml" || format === "zip";
+  return (FORMATS_NATIFS as readonly string[]).includes(format);
 }
 
 export async function lienTelechargement(slug: string, format: FormatSortie | FormatNatif, nom?: string, inline = false): Promise<string> {
@@ -102,6 +104,28 @@ export async function lienTelechargement(slug: string, format: FormatSortie | Fo
     await ecrireObjet(cleExport, contenu, TYPES_CONTENU[format], "private, max-age=31536000, immutable");
   }
   return lienSigne(cleExport, options);
+}
+
+// ---------------------------------------------------------------- Modèles 3D (.3tz lu tuile par tuile)
+
+/** Clé R2 des modèles ouverts récemment : une vue demande une centaine de tuiles, pas une centaine de lectures en base. */
+const modelesOuverts = new Map<string, { cle: string; fin: number }>();
+const DUREE_MODELE_MS = 60_000;
+
+/** Fichier `.3tz` d'une donnée publiée et redistribuable, à la version demandée (empreinte de son adresse de lecture). */
+export async function cleModele3D(slug: string, nom: string, version: string): Promise<string> {
+  const identifiant = `${slug}/${nom}/${version}`;
+  const connu = modelesOuverts.get(identifiant);
+  if (connu && connu.fin > Date.now()) return connu.cle;
+  const { versions } = await fichiersDe(slug, nom);
+  const fichier = versions.find((candidat) => candidat.format === "3tz");
+  if (!fichier) throw introuvable("Modèle 3D");
+  if (empreinteModele(fichier) !== version) {
+    throw new ErreurApi(404, "outdated_model", "Ce modèle 3D a été remplacé : relisez la fiche de la donnée pour avoir sa nouvelle adresse.");
+  }
+  if (modelesOuverts.size > 50) modelesOuverts.clear();
+  modelesOuverts.set(identifiant, { cle: fichier.cle_stockage, fin: Date.now() + DUREE_MODELE_MS });
+  return fichier.cle_stockage;
 }
 
 // ---------------------------------------------------------------- Paquet complet (format=package)

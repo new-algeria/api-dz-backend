@@ -1,13 +1,7 @@
-name: Tests POC bâtiments 3D
+name: Tests bâtiments 3D
 
 on:
   pull_request:
-    paths:
-      - "scripts/batiments-3d/**"
-      - ".github/workflows/batiments-3d-ci.yml"
-  push:
-    branches:
-      - "feat/batiments-3d-poc"
     paths:
       - "scripts/batiments-3d/**"
       - ".github/workflows/batiments-3d-ci.yml"
@@ -30,5 +24,5 @@ jobs:
         run: pip install -q -r scripts/batiments-3d/requirements.txt
       - name: Vérifier la syntaxe Python
         run: python -m compileall -q scripts/batiments-3d
-      - name: Tester les calculs et index S2
+      - name: Tester l'agglomération, les hauteurs et les modèles 3D
         run: python -m unittest discover -s scripts/batiments-3d

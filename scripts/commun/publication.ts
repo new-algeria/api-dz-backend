@@ -11,7 +11,10 @@ import { appendFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ClientApi, ErreurAppel } from "../osm/api.js";
 
-export type FormatFichier = "json" | "csv" | "geojson";
+export type FormatFichier = "json" | "csv" | "geojson" | "parquet" | "3tz";
+/** Envoyés tels quels et jamais relus : un robot qui en publie liste leurs empreintes dans un petit fichier JSON, dont le
+ * changement suffit à publier une version. */
+const BINAIRES: readonly FormatFichier[] = ["parquet", "3tz"];
 
 export interface FichierPublie {
   nom: string;
@@ -119,14 +122,14 @@ export async function lancerPublication<R extends { nb_lignes: Record<string, nu
 
   /** Publie une version si l'un des fichiers a changé ; `null` si tout est identique à la version en ligne. */
   const publierSiChange = async (fichiers: readonly FichierPublie[], corps: Record<string, unknown>) => {
-    const comparables = fichiers.map((f) => ({ nom: f.nom, format: f.formats[0] }));
+    const comparables = fichiers.filter((f) => !BINAIRES.includes(f.formats[0])).map((f) => ({ nom: f.nom, format: f.formats[0] }));
     const actuels = creee ? comparables.map(() => null) : await Promise.all(comparables.map((f) => api.lireFichier(slug, f.nom, f.format)));
     const cibles = await Promise.all(comparables.map((f) => lire(f.nom, f.format)));
     if (comparables.every((f, i) => actuels[i] !== null && normaliser(actuels[i], f.format) === normaliser(cibles[i], f.format))) return null;
     const envois = await Promise.all(
       fichiers.flatMap((fichier) =>
         fichier.formats.map(async (format) => ({
-          cle: await api.envoyerFichier(slug, fichier.nom, await lire(fichier.nom, format), format),
+          cle: await api.envoyerFichier(slug, fichier.nom, BINAIRES.includes(format) ? await readFile(join(sortie, `${fichier.nom}.${format}`)) : await lire(fichier.nom, format), format),
           nom: fichier.nom,
           format,
           principal: fichier.principal === format,
