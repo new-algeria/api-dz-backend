@@ -13,7 +13,6 @@ height_m reste null. Les valeurs du raster sont interprétées en mètres.
 from __future__ import annotations
 
 import argparse
-import math
 from pathlib import Path
 from typing import Any
 
@@ -111,7 +110,7 @@ def enrichir(
             props.update(stats)
             resultats.append(props)
 
-    sortie = gpd.GeoDataFrame(resultats, geometry=reprojetees.geometry, crs=reprojetees.crs)
+    sortie = gpd.GeoDataFrame(resultats, geometry=list(reprojetees.geometry), crs=reprojetees.crs)
     # Retourne les empreintes dans leur CRS d'origine pour ne pas modifier silencieusement
     # la géométrie livrée par la source.
     return sortie.to_crs(empreintes.crs)
