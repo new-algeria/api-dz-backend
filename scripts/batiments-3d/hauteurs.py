@@ -26,11 +26,11 @@ from shapely.geometry import mapping
 SOURCE_HAUTEUR = "Google Open Buildings 2.5D Temporal"
 
 
-def statistiques_pixels(valeurs: Any) -> dict[str, float | int | None]:
+def statistiques_pixels(valeurs: Any, presence: Any | None = None, seuil_presence: float = 0.5) -> dict[str, float | int | None]:
     """Résume les pixels valides (> 0 m) sans convertir une absence en zéro."""
     tableau = np.ma.asarray(valeurs)
     donnees = np.asarray(tableau.compressed(), dtype="float64")
-    valides = donnees[np.isfinite(donnees) & (donnees > 0)]
+    masque = np.isfinite(donnees) & (donnees > 0)\n    if presence is not None:\n        confiance = np.asarray(np.ma.asarray(presence).filled(0), dtype="float64").ravel()\n        if confiance.size != donnees.size:\n            raise ValueError("Les bandes hauteur et présence doivent avoir la même taille.")\n        masque &= np.isfinite(confiance) & (confiance >= seuil_presence)\n    valides = donnees[masque]
     if valides.size == 0:
         return {
             "height_m": None,
@@ -122,7 +122,7 @@ def main() -> None:
     parser.add_argument("--raster-hauteur", required=True, type=Path, help="GeoTIFF annuel de hauteur Google Temporal.")
     parser.add_argument("--ville", required=True, choices=("alger", "oran", "constantine"))
     parser.add_argument("--annee", required=True, type=int, help="Année de référence du raster (2016–2023).")
-    parser.add_argument("--bande", type=int, default=1, help="Bande raster contenant la hauteur en mètres (défaut : 1).")
+    parser.add_argument("--bande", type=int, default=2, help="Bande raster de hauteur en mètres (défaut Google Temporal : 2).")\n    parser.add_argument("--presence-bande", type=int, default=3, help="Bande de confiance présence (défaut Google Temporal : 3 ; 0 pour désactiver).")\n    parser.add_argument("--seuil-presence", type=float, default=0.5, help="Seuil de présence [0,1] (défaut : 0.5).")
     parser.add_argument("--sortie", required=True, type=Path, help="Chemin du GeoParquet de sortie.")
     parser.add_argument("--limite", type=int, help="Limite de bâtiments pour un essai rapide.")
     args = parser.parse_args()
@@ -137,7 +137,7 @@ def main() -> None:
         if args.empreintes.suffix.lower() in (".parquet", ".geoparquet")
         else gpd.read_file(args.empreintes)
     )
-    resultat = enrichir(empreintes, args.raster_hauteur, args.ville, args.annee, args.bande, args.limite)
+    if not 0 <= args.seuil_presence <= 1:\n        parser.error("--seuil-presence doit être compris entre 0 et 1.")\n    resultat = enrichir(empreintes, args.raster_hauteur, args.ville, args.annee, args.bande,\n                        None if args.presence_bande == 0 else args.presence_bande, args.seuil_presence, args.limite)
     args.sortie.parent.mkdir(parents=True, exist_ok=True)
     resultat.to_parquet(args.sortie, index=False)
     avec_hauteur = int(resultat["height_m"].notna().sum())
