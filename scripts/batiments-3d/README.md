@@ -15,7 +15,7 @@ Premier incrément du POC pour Alger, Oran et Constantine. Le traitement enrichi
 
 ## Préparer les entrées
 
-Le pipeline attend deux fichiers par ville :
+Le pipeline attend une AOI GeoJSON par ville (Polygon/MultiPolygon, CRS explicite) et produit les deux fichiers d'entrée du calcul :
 
 1. un GeoJSON ou GeoParquet contenant les empreintes individuelles de la ville ;
 2. un GeoTIFF annuel de la bande de hauteur Google Open Buildings Temporal, en mètres.
@@ -58,7 +58,7 @@ Répéter pour `oran` et `constantine`. Le résultat contient notamment :
 
 ## Interprétation et limites
 
-La hauteur est une **estimation raster**, pas une mesure individuelle certifiée. La médiane peut être absente si aucun pixel exploitable ne tombe dans l'empreinte. Une petite empreinte peut ne contenir aucun centre de pixel : elle reste sans hauteur plutôt que de recevoir une valeur inventée.
+La hauteur est une **estimation raster**, pas une mesure individuelle certifiée. Le masque `building_presence` est appliqué (seuil par défaut 0,5, score non calibré). La médiane peut être absente si aucun pixel exploitable ne tombe dans l'empreinte. Une petite empreinte peut ne contenir aucun centre de pixel : elle reste sans hauteur plutôt que de recevoir une valeur inventée.
 
 Le POC doit encore vérifier les unités, les bandes, les valeurs nodata et la période de référence de chaque GeoTIFF réel avant traitement massif. La résolution effective annoncée du produit ne garantit pas une mesure précise à l'échelle de chaque bâtiment.
 
