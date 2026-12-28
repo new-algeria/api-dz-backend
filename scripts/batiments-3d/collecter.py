@@ -11,7 +11,6 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import rasterio
-from pyproj import Transformer
 from rasterio.mask import mask
 from rasterio.merge import merge
 from shapely import from_wkt
@@ -41,6 +40,38 @@ def telecharger(url: str, destination: Path) -> Path:
         part.unlink(missing_ok=True)
         raise
     return destination
+
+
+def preparer_aoi(wilaya: str, codes: str | None, cache: Path, destination: Path | None = None) -> None:
+    url = (
+        "https://api.data-dz.com/v1/datasets/divisions-administratives/download"
+        "?format=geojson&file=commune-boundaries&inline=1"
+    )
+    contours_path = telecharger(url, cache / "commune-boundaries.geojson")
+    contours = gpd.read_file(contours_path)
+    requis = {"code_commune", "wilaya_code", "name_fr"}
+    if not requis.issubset(contours.columns):
+        raise ValueError(f"Colonnes manquantes dans commune-boundaries : {sorted(requis - set(contours.columns))}")
+    code_wilaya = str(int(wilaya))
+    communes = contours[contours["wilaya_code"].astype(str).str.lstrip("0") == code_wilaya]
+    if communes.empty:
+        raise ValueError(f"Aucune commune pour la wilaya {code_wilaya}.")
+    if codes is None:
+        for _, ligne in communes.sort_values("name_fr").iterrows():
+            print(f"{ligne['code_commune']}\\t{ligne['name_fr']}")
+        return
+    selection_codes = {code.strip() for code in codes.split(",") if code.strip()}
+    selection = communes[communes["code_commune"].astype(str).isin(selection_codes)].copy()
+    trouves = set(selection["code_commune"].astype(str))
+    if not selection_codes or trouves != selection_codes:
+        raise ValueError(f"Codes de communes absents de la wilaya {code_wilaya}: {sorted(selection_codes - trouves)}")
+    if destination is None:
+        raise ValueError("--sortie-aoi est requis avec --codes-communes.")
+    aoi = selection[["geometry"]].dissolve()
+    aoi["zone"] = f"wilaya-{code_wilaya}-communes-" + "-".join(sorted(selection_codes))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    aoi[["zone", "geometry"]].to_file(destination, driver="GeoJSON")
+    print(f"{len(selection)} communes assemblées : {destination}")
 
 
 def charger_aoi(path: Path):
@@ -188,14 +219,28 @@ def telecharger_rasters(aoi, annee: int, ville: str, cache: Path, sortie: Path) 
 
 def main():
     parser = argparse.ArgumentParser(description="Collecte Google Open Buildings pour une AOI pilote GeoJSON.")
-    parser.add_argument("--aoi", required=True, type=Path, help="Polygon/MultiPolygon GeoJSON avec CRS.")
-    parser.add_argument("--ville", required=True, choices=("alger", "oran", "constantine"))
+    parser.add_argument("--aoi", type=Path, help="Polygon/MultiPolygon GeoJSON avec CRS.")
+    parser.add_argument("--ville", choices=("alger", "oran", "constantine"))
+    parser.add_argument("--wilaya", help="Code de wilaya pour préparer une AOI depuis les contours data-dz.")
+    parser.add_argument("--lister-communes", action="store_true", help="Liste les codes et noms des communes de --wilaya.")
+    parser.add_argument("--codes-communes", help="Codes des communes à unir, séparés par des virgules.")
+    parser.add_argument("--sortie-aoi", type=Path, help="Chemin du GeoJSON AOI à créer.")
     parser.add_argument("--annee", type=int, default=2023, choices=range(2016, 2024))
     parser.add_argument("--cache", type=Path, default=Path("cache"))
     parser.add_argument("--sortie", type=Path, default=Path("sortie"))
     parser.add_argument("--empreintes-seulement", action="store_true")
     parser.add_argument("--hauteurs-seulement", action="store_true")
     args = parser.parse_args()
+    if args.wilaya:
+        preparer_aoi(args.wilaya, args.codes_communes, args.cache, args.sortie_aoi)
+        if args.lister_communes or args.codes_communes:
+            return
+    elif args.lister_communes or args.codes_communes or args.sortie_aoi:
+        parser.error("--wilaya est requis pour préparer une AOI.")
+    if not args.aoi:
+        parser.error("--aoi est requis pour la collecte (ou préparer l'AOI avec --wilaya).")
+    if not args.ville:
+        parser.error("--ville est requis pour la collecte.")
     if args.empreintes_seulement and args.hauteurs_seulement:
         parser.error("Choisir une seule option --*-seulement.")
     aoi = charger_aoi(args.aoi)
