@@ -1,0 +1,85 @@
+name: Générer les AOI du POC bâtiments 3D
+
+on:
+  workflow_dispatch:
+    inputs:
+      ville:
+        description: Agglomération à traiter
+        required: true
+        type: choice
+        options:
+          - alger
+          - oran
+          - constantine
+
+permissions:
+  contents: read
+
+concurrency:
+  group: batiments-3d-aoi-${{ inputs.ville }}
+  cancel-in-progress: false
+
+jobs:
+  aoi-et-empreintes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      VILLE: ${{ inputs.ville }}
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/batiments-3d/requirements.txt
+
+      - name: Installer les dépendances géospatiales
+        run: pip install -q -r scripts/batiments-3d/requirements.txt
+
+      - name: Restaurer le cache Open Buildings
+        uses: actions/cache@v4
+        with:
+          path: cache/open-buildings-v3
+          key: open-buildings-v3-${{ runner.os }}-${{ inputs.ville }}-v1
+          restore-keys: |
+            open-buildings-v3-${{ runner.os }}-
+
+      - name: Délimiter l'agglomération et extraire les empreintes
+        run: |
+          python scripts/batiments-3d/collecter.py \
+            --ville "$VILLE" \
+            --agglomeration-auto \
+            --cache cache \
+            --sortie "sortie/$VILLE" \
+            --empreintes-seulement
+
+      - name: Vérifier les fichiers produits
+        run: |
+          test -s "sortie/$VILLE/aoi-$VILLE.geojson"
+          test -s "sortie/$VILLE/$VILLE-empreintes.geoparquet"
+          python - <<'PY'
+          from pathlib import Path
+          import geopandas as gpd
+          import os
+
+          ville = os.environ["VILLE"]
+          aoi = gpd.read_file(Path("sortie") / ville / f"aoi-{ville}.geojson")
+          batiments = gpd.read_parquet(Path("sortie") / ville / f"{ville}-empreintes.geoparquet")
+          if aoi.empty or batiments.empty:
+              raise SystemExit("AOI ou empreintes vide(s)")
+          print(f"AOI : {len(aoi)} géométrie(s)")
+          print(f"Empreintes : {len(batiments):,}")
+          print(f"CRS empreintes : {batiments.crs}")
+          print(f"Surface AOI : {aoi.to_crs('EPSG:32631').area.sum() / 1e6:.1f} km² (calcul indicatif)")
+          PY
+
+      - name: Publier les résultats comme artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: batiments-3d-aoi-${{ inputs.ville }}
+          path: sortie/${{ inputs.ville }}/
+          if-no-files-found: error
+          retention-days: 14
