@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from hauteurs import identifiant_batiment, statistiques_pixels
+from hauteurs import identifiant_batiment, statistiques_pixels\nimport collecter
 
 
 class TestStatistiquesPixels(unittest.TestCase):
@@ -53,3 +53,4 @@ class TestIndexS2(unittest.TestCase):
             self.assertGreater(geometrie.area, 0, token)
 
 
+\n\nif __name__ == "__main__":\n    unittest.main()\n
