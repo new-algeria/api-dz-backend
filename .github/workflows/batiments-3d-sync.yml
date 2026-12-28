@@ -80,12 +80,14 @@ jobs:
         if: steps.echeance.outputs.a_faire == 'true'
         run: npx tsx scripts/batiments-3d/publier.ts --sortie "$RUNNER_TEMP/batiments-3d/sortie"
 
-      - name: Conserver les fichiers calculés
+      # Seulement le rapport (des totaux) : le dépôt est public, et ses artifacts sont téléchargeables par tout compte GitHub.
+      # Les fichiers calculés ne vont que dans le stockage privé, par l'API.
+      - name: Conserver le rapport
         if: always() && steps.calcul.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: batiments-3d-sortie
-          path: ${{ runner.temp }}/batiments-3d/sortie/
+          name: batiments-3d-rapport
+          path: ${{ runner.temp }}/batiments-3d/sortie/rapport.json
           if-no-files-found: error
           retention-days: 14
 
