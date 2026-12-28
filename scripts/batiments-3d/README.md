@@ -1,32 +1,97 @@
 # POC Bâtiments 3D d'Algérie
 
-Premier incrément du POC pour Alger, Oran et Constantine. Le traitement enrichit des empreintes individuelles avec les hauteurs du produit annuel **Google Open Buildings 2.5D Temporal**. Il ne modifie pas le dataset existant `batiments-communes`.
+POC isolé du dataset existant `batiments-communes`. Le pilote vise Alger, Oran et Constantine. Le moteur de visualisation retenu pour la suite est CesiumJS.
 
-## État de ce premier incrément
+## État d'avancement
 
-- [x] Agrégation robuste des pixels de hauteur dans chaque empreinte.
-- [x] Conservation de la médiane, du 90e percentile, de l'écart-type et du nombre de pixels.
-- [x] Valeur manquante conservée comme `null`, jamais remplacée par zéro.
-- [x] Export GeoParquet.
-- [ ] Acquisition automatisée des rasters et empreintes des trois zones pilotes.
-- [ ] Validation des licences et de la compatibilité des sources fusionnées.
-- [ ] Génération 3D Tiles et visualiseur CesiumJS.
-- [ ] Publication catalogue/API après validation du POC.
+- [x] Enrichissement des empreintes individuelles par les pixels de hauteur.
+- [x] Filtrage avec la bande de confiance `building_presence`.
+- [x] Collecteur des empreintes Open Buildings v3 et des rasters Temporal.
+- [x] Préparation d'AOI depuis les limites communales data-dz.
+- [x] Tests unitaires et workflow CI dédié.
+- [ ] Définir et valider les périmètres urbains exacts des trois villes.
+- [ ] Exécuter le collecteur sur les AOI réelles et contrôler les volumes.
+- [ ] Générer les 3D Tiles et tester les performances CesiumJS.
+- [ ] Publier les fichiers téléchargeables et leurs métadonnées.
+- [ ] En dernier : intégrer le visualiseur 3D à la page d'un dataset dans le frontend `data-dz`, uniquement lorsqu'un fichier 3D est disponible.
 
-## Préparer les entrées
+## Préparer les zones pilotes
 
-Le pipeline attend une AOI GeoJSON par ville (Polygon/MultiPolygon, CRS explicite) et produit les deux fichiers d'entrée du calcul :
+Les AOI doivent représenter les agglomérations urbaines réellement retenues, pas automatiquement toute la wilaya. Le script peut lister les communes d'une wilaya puis unir celles choisies depuis les contours officiels `divisions-administratives / commune-boundaries` de data-dz (GeoAlgeria).
 
-1. un GeoJSON ou GeoParquet contenant les empreintes individuelles de la ville ;
-2. un GeoTIFF annuel de la bande de hauteur Google Open Buildings Temporal, en mètres.
+Lister les communes et leurs codes :
 
-Les entrées doivent porter un CRS explicite. Les empreintes doivent être découpées sur le périmètre urbain voulu avant le traitement. Le script ne télécharge pas encore les données et ne devine pas les limites administratives des trois agglomérations.
+```bash
+python scripts/batiments-3d/collecter.py --wilaya 16 --lister-communes
+python scripts/batiments-3d/collecter.py --wilaya 31 --lister-communes
+python scripts/batiments-3d/collecter.py --wilaya 25 --lister-communes
+```
 
-La bande est configurable : vérifier les métadonnées du GeoTIFF et sélectionner explicitement la bande de hauteur. Ne pas lui passer une bande de présence ou de comptage.
+Après validation du périmètre urbain, fournir les codes de communes retenus. Exemple de syntaxe (codes à choisir à partir de la liste précédente) :
 
-## Exécution
+```bash
+python scripts/batiments-3d/collecter.py \
+  --wilaya 16 \
+  --codes-communes CODE1,CODE2 \
+  --sortie-aoi data/aoi-alger.geojson
+```
 
-Installer les dépendances dans un environnement Python isolé :
+Répéter pour Oran (31) et Constantine (25). Il est aussi possible de fournir un AOI GeoJSON préparé par une autre source, à condition qu'il porte un CRS explicite ; le collecteur le reprojette en EPSG:4326.
+
+## Collecter les données Google
+
+Le collecteur :
+- télécharge uniquement les tuiles d'empreintes Google Open Buildings v3 qui intersectent l'AOI ;
+- conserve les géométries individuelles et les détections de confiance ≥ 0,75 ;
+- recherche les manifestes S2 du produit Temporal pour l'année demandée ;
+- télécharge les COG publics par HTTP Range, les découpe à l'AOI et mosaïque les rasters ;
+- garde un cache réutilisable et écrit les fichiers temporaires dans le dossier de sortie.
+
+```bash
+python scripts/batiments-3d/collecter.py \
+  --aoi data/aoi-alger.geojson \
+  --ville alger \
+  --annee 2023 \
+  --cache /chemin/cache-batiments-3d \
+  --sortie /chemin/sortie/alger
+```
+
+Sorties attendues :
+- `alger-empreintes.geoparquet`
+- `alger-hauteur-2023.tif`
+
+Options `--empreintes-seulement` et `--hauteurs-seulement` pour relancer indépendamment une étape. Les fichiers téléchargés sont conservés dans le cache ; prévoir un espace disque suffisant.
+
+## Enrichir les empreintes avec les hauteurs
+
+Ordre des bandes du produit Google Temporal :
+1. `building_fractional_count`
+2. `building_height` (mètres)
+3. `building_presence` (score de confiance non calibré, de 0 à 1)
+
+Le script utilise par défaut les bandes 2 et 3, avec un seuil de présence de 0,5.
+
+```bash
+python scripts/batiments-3d/hauteurs.py \
+  --empreintes /chemin/sortie/alger/alger-empreintes.geoparquet \
+  --raster-hauteur /chemin/sortie/alger/alger-hauteur-2023.tif \
+  --ville alger \
+  --annee 2023 \
+  --bande 2 \
+  --presence-bande 3 \
+  --seuil-presence 0.5 \
+  --sortie /chemin/sortie/alger/alger-batiments.parquet
+```
+
+Pour valider rapidement un échantillon, ajouter `--limite 1000`. Répéter pour `oran` et `constantine`.
+
+Le GeoParquet enrichi contient notamment :
+- `building_id`, `city`, `reference_year`
+- `height_m` : médiane des pixels valides de hauteur dans l'empreinte
+- `height_p90_m`, `height_std_m`, `height_pixel_count`
+- `height_source`, `height_method`, `height_presence_threshold`
+
+## Installer et tester
 
 ```bash
 python -m venv .venv
@@ -35,39 +100,18 @@ pip install -r scripts/batiments-3d/requirements.txt
 python -m unittest discover -s scripts/batiments-3d
 ```
 
-Exemple pour Alger :
+Le workflow `.github/workflows/batiments-3d-ci.yml` exécute ces tests sur les pull requests touchant au POC.
 
-```bash
-python scripts/batiments-3d/hauteurs.py \
-  --empreintes /chemin/alger-empreintes.geojson \
-  --raster-hauteur /chemin/alger-hauteur-2023.tif \
-  --ville alger \
-  --annee 2023 \
-  --bande 1 \
-  --sortie /chemin/sortie/alger-batiments.parquet
-```
+## Interprétation, licences et limites
 
-Pour valider rapidement un échantillon, ajouter `--limite 1000`.
+La hauteur est une **estimation raster**, pas une mesure individuelle certifiée. Le produit Google Open Buildings 2.5D Temporal est annuel (2016–2023), issu d'images Sentinel-2, avec une résolution spatiale effective annoncée d'environ 4 m malgré des rasters fournis à 0,5 m. Le score `building_presence` n'est pas une probabilité calibrée ; son seuil sert à filtrer relativement les pixels. Une petite empreinte peut ne contenir aucun pixel exploitable et restera sans hauteur (`null`), jamais avec une valeur inventée.
 
-Répéter pour `oran` et `constantine`. Le résultat contient notamment :
-
-- `building_id`, `city`, `reference_year`
-- `height_m` : médiane des pixels valides dans l'empreinte
-- `height_p90_m`, `height_std_m`, `height_pixel_count`
-- `height_source`, `height_method`
-
-## Interprétation et limites
-
-La hauteur est une **estimation raster**, pas une mesure individuelle certifiée. Le masque `building_presence` est appliqué (seuil par défaut 0,5, score non calibré). La médiane peut être absente si aucun pixel exploitable ne tombe dans l'empreinte. Une petite empreinte peut ne contenir aucun centre de pixel : elle reste sans hauteur plutôt que de recevoir une valeur inventée.
-
-Le POC doit encore vérifier les unités, les bandes, les valeurs nodata et la période de référence de chaque GeoTIFF réel avant traitement massif. La résolution effective annoncée du produit ne garantit pas une mesure précise à l'échelle de chaque bâtiment.
-
-Les données Google, Overture et OpenStreetMap ne doivent pas être fusionnées ou redistribuées sans vérifier les conditions de licence de chaque source et celles applicables aux bases dérivées. Les attributs OSM/Overture ne sont pas encore fusionnés dans ce premier incrément.
+Les empreintes individuelles viennent de Google Open Buildings v3. Les hauteurs viennent du produit Google Open Buildings 2.5D Temporal. Les deux produits proposent CC BY 4.0 ou ODbL 1.0 ; la licence et les attributions de chaque fichier/base dérivée doivent être arrêtées explicitement avant publication. Ne pas mélanger Overture ou OpenStreetMap sans conserver leur provenance et vérifier les obligations de licences.
 
 ## Suite
 
-1. Stabiliser les périmètres pilotes et les fichiers sources.
-2. Exécuter sur un échantillon réel et examiner les distributions de hauteur dans QGIS.
-3. Générer les géométries extrudées et les 3D Tiles.
-4. Ajouter la publication versionnée au moyen des conventions de `scripts/commun/publication.ts`.
-5. Ajouter le chargement progressif CesiumJS dans le site data-dz.
+1. Valider les limites des trois agglomérations et lancer le collecteur.
+2. Examiner les distributions de hauteur, les valeurs nulles et des échantillons QGIS.
+3. Produire les géométries extrudées et les 3D Tiles.
+4. Publier les fichiers téléchargeables, la fiche dataset et les métadonnées.
+5. En dernier, dans le dépôt frontend `data-dz`, ajouter sur la page dataset un accès au visualiseur CesiumJS si une ressource 3D compatible (3D Tiles) est publiée.
