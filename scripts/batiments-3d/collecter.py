@@ -140,7 +140,14 @@ def construire_aoi_agglomeration(ville: str, cache: Path, sortie: Path, confianc
     union = gpd.GeoSeries(enveloppes, crs=crs_metrique).union_all()
     composants = list(union.geoms) if union.geom_type == "MultiPolygon" else [union]
     voisinage_centre = centre.buffer(5_000)
-    candidats = [geom for geom in composants if geom.intersects(voisinage_centre)]
+    arbre = gpd.GeoSeries(enveloppes, crs=crs_metrique).sindex
+    candidats = []
+    for composant in composants:
+        if not composant.intersects(voisinage_centre):
+            continue
+        indices = arbre.query(composant, predicate="intersects")
+        if len(indices) >= 100:
+            candidats.append(composant)
     if not candidats:
         plus_proche = min(composants, key=lambda geom: geom.distance(centre))
         distance_km = plus_proche.distance(centre) / 1000
