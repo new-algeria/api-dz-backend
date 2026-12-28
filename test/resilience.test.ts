@@ -33,7 +33,10 @@ function simulerSupabase() {
   });
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("une panne des modules de l'image ne touche que l'image", () => {
   it("l'API démarre et répond", async () => {
@@ -44,11 +47,18 @@ describe("une panne des modules de l'image ne touche que l'image", () => {
 
   it("la page de partage répond, l'image retombe sur l'image générale du site", async () => {
     simulerSupabase();
+    const journal = vi.spyOn(console, "error").mockImplementation(() => {});
     const page = await app.request("/v1/datasets/pharmacies/share", { headers: { "x-real-ip": "203.0.113.81" } });
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('property="og:title"');
     const image = await app.request("/v1/datasets/pharmacies/preview.png", { headers: { "x-real-ip": "203.0.113.82" } });
     expect(image.status).toBe(302);
     expect(image.headers.get("location")).toBe("https://data-dz.com/og-image.png");
+    // Repli jamais gardé en cache : la vraie image revient dès que la panne est réparée.
+    expect(image.headers.get("cache-control")).toBe("no-store");
+    expect(image.headers.get("cdn-cache-control")).toBe("no-store");
+    // Une seule ligne de journal, avec la donnée et la cause.
+    expect(journal).toHaveBeenCalledTimes(1);
+    expect(journal.mock.calls[0]).toEqual([expect.stringMatching(/^apercu: image de « pharmacies » impossible, .+$/)]);
   });
 });
