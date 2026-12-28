@@ -73,7 +73,6 @@ jobs:
           print(f"AOI : {len(aoi)} géométrie(s)")
           print(f"Empreintes : {len(batiments):,}")
           print(f"CRS empreintes : {batiments.crs}")
-          print(f"Surface AOI : {aoi.to_crs('EPSG:32631').area.sum() / 1e6:.1f} km² (calcul indicatif)")
           PY
 
       - name: Publier les résultats comme artefact
