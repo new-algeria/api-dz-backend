@@ -168,6 +168,9 @@ GitHub Action `.github/workflows/osm-sync.yml`, chaque jour à 5 h 17 UTC, mais 
 5. Contrôles : baisse de plus de 10 % des objets d'un fichier → donnée non publiée (anomalie dans le rapport).
 6. Publication seulement si le fichier a changé (empreinte stable : aucune date de passage sur un objet inchangé), via `/uploads` puis `/versions` (`source_slug: openstreetmap`, numéro `x.y.AAAAMMJJ` pour un complément). Nouvelles données créées publiées par `PUT`.
 7. Rapport : console, résumé de l'Action, `POST /v1/admin/sync/openstreetmap/runs` (lu par `/admin/sync`), avec par fichier les objets hors d'Algérie écartés, ceux rattachés par proximité et les doublons probables.
+8. Bilan (`scripts/osm/bilan.ts`, testé) : l'Action finit en **rouge** dès qu'une donnée a un problème. Une erreur (publication refusée, réseau…) donne le statut `echec`, même si d'autres données sont publiées : l'échéance ne bouge pas et le passage du lendemain reprend. Une anomalie seule (point 5) donne `partielle`.
+
+Pour tous les robots (`ClientApi`) : un passage planifié sans `CLE_SYNCHRO`, ou un 503 de l'API autre que `schema_outdated` (migration absente), arrête l'Action en rouge au lieu de finir en « rien à faire ».
 
 Lancement manuel : GitHub → Actions → « Synchro OpenStreetMap » → Run workflow (essai coché par défaut : rien n'est publié). En local : `npx tsx scripts/osm/synchro.ts --essai` (osmium requis : `brew install osmium-tool` ; sans `CLE_SYNCHRO`, lecture publique et essai seulement ; `--extrait=<pbf>`, `--seulement=sante,gas-stations`, `--forcer`). Secrets du dépôt : `API_URL`, `CLE_SYNCHRO` (même valeur que dans Vercel).
 
