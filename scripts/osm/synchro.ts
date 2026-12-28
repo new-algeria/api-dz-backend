@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import { FORMAT_FILTRE } from "../../src/lib/osm-format.js";
 import { ClientApi, ErreurAppel, type DonneeApi, type TagCompte } from "./api.js";
+import { bilanPassage } from "./bilan.js";
 import { FLUX, NOUVELLES_DONNEES, type Flux } from "./categories.js";
 import { CLES_INVENTAIRE, dateExtrait, extraireFlux, inventaireTags, telechargerExtrait } from "./extraire.js";
 import { baisseAnormale, fusionner, numeroComplement, rapprocher, serialiser, type Objet, type RapportFusion } from "./fusion.js";
@@ -274,8 +275,7 @@ async function main() {
   const liste = Object.values(donnees);
   const publiees = liste.filter((r) => r.publiee).length;
   const aPublier = liste.filter((r) => !r.publiee && !r.erreur && !r.anomalie && Object.values(r.fichiers).some((f) => f.change)).length;
-  const problemes = liste.filter((r) => r.erreur || r.anomalie).length;
-  const statut = essai ? "essai" : problemes === 0 ? "reussie" : publiees > 0 || problemes < liste.length ? "partielle" : "echec";
+  const { statut, problemes, enEchec } = bilanPassage(liste, essai);
   const resume = essai
     ? `Essai : ${aPublier} donnée(s) à publier, ${liste.length - aPublier - problemes} inchangée(s), ${problemes} problème(s).`
     : `${publiees} donnée(s) publiée(s), ${liste.length - publiees - problemes} inchangée(s), ${problemes} problème(s).`;
@@ -304,7 +304,10 @@ async function main() {
       .rapporter(CODE, { statut, declencheur, debut: debut.toISOString(), fin: new Date().toISOString(), resume: resumeComplet, rapport: { extrait_du: extraitDu, origine_flux: origineFlux, nouveaux_tags: nouveauxTags, donnees } })
       .catch((erreur) => console.error(`Rapport non enregistré : ${erreur instanceof Error ? erreur.message : erreur}`));
   }
-  if (statut === "echec") process.exitCode = 1;
+  if (enEchec) {
+    console.error(`${problemes} donnée(s) sur ${liste.length} avec un problème : voir les lignes ✗ et ⚠ ci-dessus.`);
+    process.exitCode = 1;
+  }
 }
 
 main().catch((erreur) => {

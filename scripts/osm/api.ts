@@ -38,7 +38,8 @@ export interface FluxBase {
 export class ErreurAppel extends Error {
   constructor(
     readonly statut: number,
-    message: string
+    message: string,
+    readonly code?: string
   ) {
     super(message);
   }
@@ -64,7 +65,12 @@ export class ClientApi {
   constructor(
     private readonly base: string,
     private readonly cle: string | null
-  ) {}
+  ) {
+    // Sans clé, les robots font un essai et finissent en vert : normal en local ou sur une PR, jamais pour un passage planifié.
+    if (!cle && process.env.GITHUB_EVENT_NAME === "schedule") {
+      throw new Error("CLE_SYNCHRO manque dans les secrets GitHub : passage planifié impossible, rien n'est publié.");
+    }
+  }
 
   get lecturePublique() {
     return !this.cle;
@@ -77,13 +83,26 @@ export class ClientApi {
     });
     if (!reponse.ok) {
       const probleme = (await reponse.json().catch(() => null)) as { detail?: string; title?: string; code?: string } | null;
-      throw new ErreurAppel(reponse.status, `${init.method ?? "GET"} ${chemin} : ${reponse.status} ${probleme?.detail ?? probleme?.title ?? ""}`.trim());
+      throw new ErreurAppel(reponse.status, `${init.method ?? "GET"} ${chemin} : ${reponse.status} ${probleme?.detail ?? probleme?.title ?? ""}`.trim(), probleme?.code);
     }
     return (reponse.status === 204 ? null : await reponse.json()) as T;
   }
 
-  /** Réglages et échéance de la synchronisation (`a_faire`). */
-  lireSynchro(code: string) {
+  /**
+   * Réglages et échéance de la synchronisation (`a_faire`). Les robots lisent un 503 comme « migration pas encore
+   * appliquée, rien à faire » : c'est vrai pour `schema_outdated` seulement. Tout autre 503 (API en panne ou mal
+   * réglée) redevient une erreur ordinaire, qui met l'Action en rouge.
+   */
+  async lireSynchro(code: string) {
+    try {
+      return await this.reglagesSynchro(code);
+    } catch (erreur) {
+      if (erreur instanceof ErreurAppel && erreur.statut === 503 && erreur.code !== "schema_outdated") throw new Error(erreur.message);
+      throw erreur;
+    }
+  }
+
+  private reglagesSynchro(code: string) {
     return this.appel<{ actif: boolean; a_faire: boolean; intervalle_jours: number; forcer: boolean; derniere_execution: string | null; prochaine_execution: string | null }>(
       `/v1/admin/sync/${code}`
     );
