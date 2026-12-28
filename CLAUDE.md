@@ -9,6 +9,7 @@ Node 22 obligatoire, y compris en local : sous Node 20, supabase-js plante à la
 
 ## Règles
 - **Aucun secret dans le dépôt.** `.env*` est ignoré sauf `.env.example`. La clé secrète Supabase ne sert que dans `supabaseAdmin()`, après `exigerAdmin`.
+- **Jamais de script d'installation** (`preinstall`, `install`, `postinstall`, `prepare`) dans `package.json` : `.npmrc` (`ignore-scripts=true`) et `vercel.json` (`npm ci --ignore-scripts`) les bloquent, parce que Vercel installe avec toutes les clés de production dans son environnement. Ne pas retirer ces deux réglages ; un paquet qui a besoin d'un tel script est à remplacer.
 - **Données non redistribuables** (`datasets.diffusion_restreinte`) : jamais de fichier, de ligne ni d'aperçu (`ressources` vide, 403 `not_redistributable` dans `fichiersDe()`), seulement `lien_paquet`. Toute nouvelle route qui lit R2 doit passer par `fichiersDe()` ou vérifier `estRestreinte()`.
 - **Jamais de clé de stockage R2 dans une réponse** : les fichiers sortent par `lienSigne()` (lien de 10 min) derrière `/download`. Le domaine public `files.data-dz.com` est réservé à `web-assets/`.
 - **Taille d'un fichier R2** : toujours par `infosObjet()`. R2 compresse le JSON et le GeoJSON à la volée et n'annonce alors plus de taille ; elle est lue dans `Content-Range`, jamais remplacée par 0.
