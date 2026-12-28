@@ -1,42 +1,44 @@
 # POC Bâtiments 3D d'Algérie
 
-POC isolé du dataset existant `batiments-communes`. Le pilote vise Alger, Oran et Constantine. Le moteur de visualisation retenu pour la suite est CesiumJS.
+POC isolé du dataset existant `batiments-communes`. Le pilote vise les agglomérations complètes d'Alger, Oran et Constantine (pas les seules communes-centres ni les wilayas entières). Le moteur de visualisation retenu pour la suite est CesiumJS.
 
 ## État d'avancement
 
 - [x] Enrichissement des empreintes individuelles par les pixels de hauteur.
 - [x] Filtrage avec la bande de confiance `building_presence`.
 - [x] Collecteur des empreintes Open Buildings v3 et des rasters Temporal.
-- [x] Préparation d'AOI depuis les limites communales data-dz.
+- [x] Préparation d'AOI par continuité des empreintes bâties, avec le seuil de 200 m et le minimum de 100 constructions inspirés de la définition ONS des agglomérations.
 - [x] Tests unitaires et workflow CI dédié.
-- [ ] Définir et valider les périmètres urbains exacts des trois villes.
+- [ ] Exécuter la délimitation automatique pour les trois villes, puis vérifier visuellement les contours et les éventuels satellites urbains.
 - [ ] Exécuter le collecteur sur les AOI réelles et contrôler les volumes.
 - [ ] Générer les 3D Tiles et tester les performances CesiumJS.
 - [ ] Publier les fichiers téléchargeables et leurs métadonnées.
 - [ ] En dernier : intégrer le visualiseur 3D à la page d'un dataset dans le frontend `data-dz`, uniquement lorsqu'un fichier 3D est disponible.
 
-## Préparer les zones pilotes
+## Délimiter les agglomérations complètes
 
-Les AOI doivent représenter les agglomérations urbaines réellement retenues, pas automatiquement toute la wilaya. Le script peut lister les communes d'une wilaya puis unir celles choisies depuis les contours officiels `divisions-administratives / commune-boundaries` de data-dz (GeoAlgeria).
+L'ONS définit une agglomération comme un ensemble d'au moins 100 constructions, aucune n'étant séparée de la plus proche de plus de 200 m. Son contour est placé à 200 m des dernières constructions, indépendamment des limites administratives. Cette règle est décrite dans le rapport ONS *Armature urbaine 2008* (section 4.2.4).
 
-Lister les communes et leurs codes :
+Le mode `--agglomeration-auto` applique une approximation géométrique reproductible à partir des empreintes Google Open Buildings v3 :
+- zone de recherche de 40 km autour du centre de référence de chaque ville ;
+- détections avec confiance ≥ 0,75 ;
+- fusion des empreintes dont les bords sont séparés d'au plus 200 m (tampon de 100 m de chaque côté) ;
+- sélection du plus grand cluster d'au moins 100 empreintes dans le voisinage de 5 km du centre ;
+- contour final placé à 200 m du bâti retenu.
+
+Cette méthode suit le principe ONS, mais ne prétend pas reproduire exactement la cartographie officielle de 2008 : la source d'empreintes et l'année sont différentes. Les AOI générées doivent être contrôlées sur une carte avant le traitement complet, en particulier pour les quartiers périphériques et les éventuelles extensions bâties.
+
+Générer les trois AOI :
 
 ```bash
-python scripts/batiments-3d/collecter.py --wilaya 16 --lister-communes
-python scripts/batiments-3d/collecter.py --wilaya 31 --lister-communes
-python scripts/batiments-3d/collecter.py --wilaya 25 --lister-communes
+python scripts/batiments-3d/collecter.py --ville alger --agglomeration-auto --cache /chemin/cache-batiments-3d --sortie /chemin/sortie/alger --empreintes-seulement
+python scripts/batiments-3d/collecter.py --ville oran --agglomeration-auto --cache /chemin/cache-batiments-3d --sortie /chemin/sortie/oran --empreintes-seulement
+python scripts/batiments-3d/collecter.py --ville constantine --agglomeration-auto --cache /chemin/cache-batiments-3d --sortie /chemin/sortie/constantine --empreintes-seulement
 ```
 
-Après validation du périmètre urbain, fournir les codes de communes retenus. Exemple de syntaxe (codes à choisir à partir de la liste précédente) :
+Le GeoJSON AOI est écrit dans `<sortie>/aoi-<ville>.geojson` par défaut. On peut ensuite relancer la collecte complète avec le même mode en retirant `--empreintes-seulement`, ou fournir le GeoJSON généré avec `--aoi`.
 
-```bash
-python scripts/batiments-3d/collecter.py \
-  --wilaya 16 \
-  --codes-communes CODE1,CODE2 \
-  --sortie-aoi data/aoi-alger.geojson
-```
-
-Répéter pour Oran (31) et Constantine (25). Il est aussi possible de fournir un AOI GeoJSON préparé par une autre source, à condition qu'il porte un CRS explicite ; le collecteur le reprojette en EPSG:4326.
+Le mode manuel `--wilaya / --codes-communes` reste disponible pour des périmètres administratifs explicitement choisis, mais ce n'est pas le mode retenu pour les trois agglomérations du POC.
 
 ## Collecter les données Google
 
