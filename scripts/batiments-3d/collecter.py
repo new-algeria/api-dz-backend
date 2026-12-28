@@ -15,7 +15,7 @@ from pyproj import Transformer
 from rasterio.mask import mask
 from rasterio.merge import merge
 from shapely import from_wkt
-from shapely.geometry import Polygon, mapping
+from shapely.geometry import Point, Polygon, mapping
 from shapely.ops import transform as transform_geometry
 from s2sphere import Cell, CellId, LatLng, LatLngRect, RegionCoverer
 
@@ -92,6 +92,76 @@ def polygone_s2(token: str) -> Polygon:
         ll = LatLng.from_point(cell.get_vertex(i))
         points.append((ll.lng().degrees, ll.lat().degrees))
     return Polygon(points + [points[0]])
+
+
+# Points de référence (centres historiques) ; le périmètre est ensuite déterminé par la continuité des empreintes.
+CENTRES = {
+    "alger": (3.0588, 36.7538, "EPSG:32631"),
+    "oran": (-0.6331, 35.6969, "EPSG:32630"),
+    "constantine": (6.6147, 36.3650, "EPSG:32631"),
+}
+
+
+def construire_aoi_agglomeration(ville: str, cache: Path, sortie: Path, confiance_min: float = 0.75) -> Path:
+    """Delineates a contiguous urban cluster from OBv3 footprints using the ONS 200 m rule."""
+    if ville not in CENTRES:
+        raise ValueError(f"Ville inconnue : {ville}")
+    lon, lat, crs_metrique = CENTRES[ville]
+    centre = gpd.GeoSeries([Point(lon, lat)], crs="EPSG:4326").to_crs(crs_metrique).iloc[0]
+    zone_recherche = gpd.GeoSeries([centre.buffer(40_000)], crs=crs_metrique).to_crs("EPSG:4326").iloc[0]
+    morceaux = []
+    for token in TOKENS_V3:
+        if not polygone_s2(token).intersects(zone_recherche):
+            continue
+        fichier = telecharger(URL_V3.format(token=token), cache / "open-buildings-v3" / f"{token}.csv.gz")
+        for chunk in pd.read_csv(fichier, compression="gzip", chunksize=100_000):
+            requis = {"geometry", "confidence", "latitude", "longitude"}
+            if not requis.issubset(chunk.columns):
+                raise ValueError(f"Colonnes manquantes dans la tuile {token}: {sorted(requis - set(chunk.columns))}")
+            chunk = chunk[
+                (chunk["confidence"] >= confiance_min)
+                & chunk["latitude"].between(lat - 0.45, lat + 0.45)
+                & chunk["longitude"].between(lon - 0.60, lon + 0.60)
+            ].copy()
+            if chunk.empty:
+                continue
+            geoms = from_wkt(chunk["geometry"].astype(str).to_numpy())
+            ok = np.array([g is not None and not g.is_empty and g.is_valid for g in geoms])
+            if not ok.any():
+                continue
+            gdf = gpd.GeoDataFrame(chunk.loc[ok], geometry=geoms[ok], crs="EPSG:4326")
+            gdf = gdf[gdf.geometry.intersects(zone_recherche)]
+            if not gdf.empty:
+                morceaux.extend(gdf.geometry.to_crs(crs_metrique).tolist())
+    if not morceaux:
+        raise ValueError(f"Aucune empreinte exploitable dans le rayon de recherche autour de {ville}.")
+    # Deux bâtiments dont les bords sont séparés de <= 200 m appartiennent au même cluster.
+    enveloppes = [geom.buffer(100) for geom in morceaux]
+    union = gpd.GeoSeries(enveloppes, crs=crs_metrique).union_all()
+    composants = list(union.geoms) if union.geom_type == "MultiPolygon" else [union]
+    voisinage_centre = centre.buffer(5_000)
+    candidats = [geom for geom in composants if geom.intersects(voisinage_centre)]
+    if not candidats:
+        plus_proche = min(composants, key=lambda geom: geom.distance(centre))
+        distance_km = plus_proche.distance(centre) / 1000
+        raise ValueError(
+            f"Aucun cluster bâti ne touche le voisinage de {ville} (5 km). "
+            f"Le plus proche est à {distance_km:.1f} km ; vérifier le point de référence."
+        )
+    agglomeration = max(candidats, key=lambda geom: geom.area)
+    # L'ONS décrit un contour placé à 200 m des dernières constructions.
+    aoi = agglomeration.buffer(200)
+    resultat = gpd.GeoDataFrame(
+        {"zone": [f"agglomeration-{ville}"], "method": ["open_buildings_v3_200m_contiguity"]},
+        geometry=[aoi], crs=crs_metrique,
+    ).to_crs("EPSG:4326")
+    sortie.parent.mkdir(parents=True, exist_ok=True)
+    resultat.to_file(sortie, driver="GeoJSON")
+    print(
+        f"Agglomération {ville}: {len(morceaux)} empreintes candidates, "
+        f"{len(composants)} clusters, {aoi.area / 1e6:.1f} km² ; AOI : {sortie}"
+    )
+    return sortie
 
 
 def extraire_empreintes(aoi, ville: str, cache: Path, sortie: Path) -> Path:
@@ -219,6 +289,7 @@ def main():
     parser = argparse.ArgumentParser(description="Collecte Google Open Buildings pour une AOI pilote GeoJSON.")
     parser.add_argument("--aoi", type=Path, help="Polygon/MultiPolygon GeoJSON avec CRS.")
     parser.add_argument("--ville", choices=("alger", "oran", "constantine"))
+    parser.add_argument("--agglomeration-auto", action="store_true", help="Dérive l'agglomération complète par continuité des empreintes et règle de 200 m.")
     parser.add_argument("--wilaya", help="Code de wilaya pour préparer une AOI depuis les contours data-dz.")
     parser.add_argument("--lister-communes", action="store_true", help="Liste les codes et noms des communes de --wilaya.")
     parser.add_argument("--codes-communes", help="Codes des communes à unir, séparés par des virgules.")
@@ -235,10 +306,15 @@ def main():
             return
     elif args.lister_communes or args.codes_communes or args.sortie_aoi:
         parser.error("--wilaya est requis pour préparer une AOI.")
-    if not args.aoi:
-        parser.error("--aoi est requis pour la collecte (ou préparer l'AOI avec --wilaya).")
     if not args.ville:
         parser.error("--ville est requis pour la collecte.")
+    if args.agglomeration_auto:
+        if args.aoi or args.wilaya:
+            parser.error("--agglomeration-auto ne peut pas être combiné avec --aoi ou --wilaya.")
+        destination_aoi = args.sortie_aoi or (args.sortie / f"aoi-{args.ville}.geojson")
+        args.aoi = construire_aoi_agglomeration(args.ville, args.cache, destination_aoi)
+    if not args.aoi:
+        parser.error("--aoi est requis pour la collecte (ou utiliser --agglomeration-auto).")
     if args.empreintes_seulement and args.hauteurs_seulement:
         parser.error("Choisir une seule option --*-seulement.")
     aoi = charger_aoi(args.aoi)
