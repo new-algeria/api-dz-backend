@@ -20,6 +20,13 @@ class TestStatistiquesPixels(unittest.TestCase):
         self.assertEqual(resultat["height_m"], 8.0)
         self.assertEqual(resultat["height_pixel_count"], 1)
 
+    def test_filtre_presence_et_nodata(self):
+        hauteur = np.ma.array([10.0, 20.0, 30.0], mask=[False, False, True])
+        presence = np.ma.array([0.9, 0.2, 1.0], mask=[False, False, False])
+        resultat = statistiques_pixels(hauteur, presence, 0.5)
+        self.assertEqual(resultat["height_m"], 10.0)
+        self.assertEqual(resultat["height_pixel_count"], 1)
+
     def test_aucun_pixel_valide_ne_devient_pas_zero(self):
         resultat = statistiques_pixels(np.array([0.0, np.nan, -1.0]))
         self.assertIsNone(resultat["height_m"])
