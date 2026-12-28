@@ -409,8 +409,10 @@ routesPubliques.openapi(
       return c.body(png as Uint8Array<ArrayBuffer>, 200, { "Content-Type": "image/png" });
     } catch (erreur) {
       // Mieux vaut l'image générale qu'un aperçu vide.
-      console.error("apercu:", erreur);
-      mettreEnCache(c, "redirection");
+      const cause = erreur instanceof Error ? erreur.message : String(erreur);
+      console.error(`apercu: image de « ${resultat.fiche.slug} » impossible, repli sur l'image du site : ${cause.replace(/\s+/g, " ").slice(0, 300)}`);
+      // Jamais en cache : sur une adresse en `.png`, Cloudflare porte un cache court à 4 h dans les navigateurs.
+      sansCache(c);
       return c.redirect(`${URL_SITE}/og-image.png`, 302);
     }
   }

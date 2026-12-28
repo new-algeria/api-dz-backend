@@ -36,6 +36,9 @@ function chargerRessources() {
     readFile(new URL("../../assets/inter-latin-400-normal.woff", import.meta.url)),
     readFile(new URL("../../assets/inter-latin-700-normal.woff", import.meta.url)),
     readFile(new URL("../../assets/logo-data-dz.png", import.meta.url)),
+    // Lu par harfbuzzjs (satori) avec un chemin calculé à l'exécution, que l'analyse de Vercel ne voit pas : sans cette
+    // ligne, le fichier manque dans la fonction déployée. Garder l'adresse écrite en entier, comme pour les polices.
+    readFile(new URL("../../node_modules/harfbuzzjs/hb.wasm", import.meta.url)),
   ]).then(([normale, grasse, logo]) => ({ normale, grasse, logo: enDataUri("image/png", logo) }));
   ressources.catch(() => (ressources = undefined));
   return ressources;
