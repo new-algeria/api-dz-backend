@@ -118,10 +118,7 @@ def extraire_empreintes(aoi, ville: str, cache: Path, sortie: Path) -> Path:
         raise ValueError(f"Aucune empreinte >= 0,75 trouvée pour {ville}.")
     result = gpd.GeoDataFrame(pd.concat(morceaux, ignore_index=True), crs="EPSG:4326")
     result = result.drop_duplicates(subset=["geometry"]).reset_index(drop=True)
-    result["building_id"] = [
-        str(v) if pd.notna(v) and str(v).strip() else f"{ville}-{i:09d}"
-        for i, v in enumerate(result.get("full_plus_code", pd.Series([None] * len(result))), start=1)
-    ]
+    result["building_id"] = [f"{ville}-{i:09d}" for i in range(1, len(result) + 1)]
     result["geometry_source"] = "Google Open Buildings v3"
     path = sortie / f"{ville}-empreintes.geoparquet"
     path.parent.mkdir(parents=True, exist_ok=True)
