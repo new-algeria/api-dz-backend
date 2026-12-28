@@ -43,3 +43,13 @@ class TestIdentifiant(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIndexS2(unittest.TestCase):
+    def test_tuiles_v3_sont_des_polygones_valides(self):
+        for token in collecter.TOKENS_V3:
+            geometrie = collecter.polygone_s2(token)
+            self.assertTrue(geometrie.is_valid, token)
+            self.assertGreater(geometrie.area, 0, token)
+
+
