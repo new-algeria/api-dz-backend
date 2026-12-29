@@ -1,0 +1,202 @@
+"""Tests du pipeline des bâtiments 3D, sans téléchargement : agglomération, hauteurs, identifiants et modèle 3D."""
+import hashlib
+import json
+import struct
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+from shapely.geometry import Polygon, box
+
+import collecter
+import hauteurs
+import tuiles
+from hauteurs import statistiques_par_batiment, statistiques_pixels
+
+
+def carres(origine, colonnes, lignes, pas, cote=10):
+    x0, y0 = origine
+    return [box(x0 + i * pas, y0 + j * pas, x0 + i * pas + cote, y0 + j * pas + cote) for i in range(colonnes) for j in range(lignes)]
+
+
+class TestStatistiques(unittest.TestCase):
+    def test_mediane_et_dispersion(self):
+        resultat = statistiques_pixels(np.array([[10.0, 12.0], [14.0, 0.0]]))
+        self.assertEqual((resultat["hauteur_m"], resultat["hauteur_p90_m"], resultat["nb_pixels"]), (12.0, 13.6, 3))
+
+    def test_ignore_les_pixels_sans_valeur(self):
+        valeurs = np.ma.array([0.0, np.nan, 8.0, 10.0], mask=[False, False, False, True])
+        self.assertEqual(statistiques_pixels(valeurs)["hauteur_m"], 8.0)
+
+    def test_filtre_la_presence(self):
+        resultat = statistiques_pixels(np.array([10.0, 20.0]), np.array([0.9, 0.2]), 0.5)
+        self.assertEqual((resultat["hauteur_m"], resultat["nb_pixels"]), (10.0, 1))
+
+    def test_aucun_pixel_ne_devient_jamais_zero(self):
+        self.assertIsNone(statistiques_pixels(np.array([0.0, np.nan, -1.0]))["hauteur_m"])
+
+    def test_le_calcul_groupe_donne_les_memes_resultats(self):
+        alea = np.random.default_rng(3)
+        numeros = alea.integers(0, 30, (60, 60))
+        hauteur = alea.gamma(3, 3, (60, 60)).astype("float32")
+        hauteur[alea.random((60, 60)) < 0.1] = np.nan
+        presence = alea.random((60, 60)).astype("float32")
+        groupe = statistiques_par_batiment(numeros, hauteur, presence)
+        for numero in range(1, 30):
+            seul = statistiques_pixels(hauteur[numeros == numero], presence[numeros == numero])
+            for colonne in hauteurs.COLONNES:
+                self.assertAlmostEqual(groupe.loc[numero, colonne], seul[colonne], places=1)
+        self.assertNotIn(0, groupe.index)
+
+    def test_grille_vide(self):
+        self.assertEqual(len(statistiques_par_batiment(np.zeros((3, 3), int), np.ones((3, 3)), np.ones((3, 3)))), 0)
+
+
+class TestIdentifiants(unittest.TestCase):
+    def test_ne_dependent_pas_de_l_ordre_de_lecture(self):
+        t = pd.DataFrame({"code": ["B", "A", "A"], "lat": [1.0, 3.0, 2.0], "lon": [0.0, 0.0, 0.0]})
+        self.assertEqual(collecter.identifiants(t.code, t.lat, t.lon).tolist(), ["B", "A-2", "A"])
+        m = t.iloc[[2, 0, 1]]
+        self.assertEqual(collecter.identifiants(m.code, m.lat, m.lon).loc[[0, 1, 2]].tolist(), ["B", "A-2", "A"])
+
+
+class TestTuilesSource(unittest.TestCase):
+    def test_cellules_s2_des_trois_villes(self):
+        attendus = {"alger": "129", "oran": "0d7", "constantine": "12f"}
+        for code, jeton in attendus.items():
+            v = collecter.VILLES[code]
+            self.assertIn(jeton, collecter.jetons_s2(v.lon - 0.1, v.lat - 0.1, v.lon + 0.1, v.lat + 0.1, 4))
+
+    def test_fuseau_utm(self):
+        self.assertEqual([collecter.VILLES[c].epsg for c in ("alger", "oran", "constantine")], [32631, 32630, 32632])
+
+    def test_manifeste(self):
+        source = {"uris": ["8fc_2023/t.tif"], "affineTransform": {"scaleX": 0.5, "scaleY": -0.5, "translateX": 1000, "translateY": 5000}, "dimensions": {"width": 200, "height": 400}}
+        manifeste = {"uriPrefix": "gs://seau/v1/geotiffs/12", "tilesets": [{"crs": "EPSG:32631", "sources": [source]}, {"crs": "EPSG:32632", "sources": [source]}]}
+        (tuile,) = hauteurs.tuiles_du_manifeste(manifeste, 32631)
+        self.assertEqual(tuile.url, "https://storage.googleapis.com/seau/v1/geotiffs/128fc_2023/t.tif")
+        self.assertEqual((tuile.ouest, tuile.sud, tuile.est, tuile.nord), (1000, 4800, 1100, 5000))
+        self.assertTrue(tuile.touche(1050, 4900, 2000, 6000))
+        self.assertFalse(tuile.touche(1100, 4800, 2000, 5000))
+
+
+class TestAgglomeration(unittest.TestCase):
+    def setUp(self):
+        modifie = mock.patch.object(collecter, "SATELLITE_BATIMENTS_MIN", 150)
+        modifie.start()
+        self.addCleanup(modifie.stop)
+
+    def delimiter(self, *groupes):
+        # Deux bâtiments très éloignés écartent les bords du cadre de recherche.
+        geometries = [g for groupe in groupes for g in groupe] + [box(-9000, -9000, -8990, -8990), box(9000, 9000, 9010, 9010)]
+        t = gpd.GeoDataFrame({"n": range(len(geometries))}, geometry=geometries, crs=32631)
+        return collecter.delimiter(t, (300, 300))
+
+    def test_regle_des_200_metres(self):
+        ville = carres((0, 0), 20, 20, 30)  # de 0 à 580 m
+        proche = carres((750, 0), 5, 5, 30)  # 170 m plus loin : même ensemble
+        separe = carres((0, 900), 5, 5, 30)  # 320 m plus loin, trop petit pour un satellite
+        r = self.delimiter(ville, proche, separe)
+        self.assertEqual(len(r.empreintes), 425)
+        self.assertEqual(set(r.empreintes.zone), {"principale"})
+
+    def test_villes_satellites(self):
+        r = self.delimiter(carres((0, 0), 20, 20, 30), carres((1200, 0), 15, 15, 30), carres((0, 4000), 15, 15, 30))
+        self.assertEqual(r.empreintes.zone.value_counts().to_dict(), {"principale": 400, "satellite": 225})
+
+    def test_le_calcul_par_bandes_est_exact(self):
+        cible = np.random.default_rng(5).random((400, 300)) < 0.0005
+        attendu = collecter.ndimage.distance_transform_edt(~cible) * collecter.PAS_M <= 200
+        with mock.patch.object(collecter, "LIGNES_PAR_BANDE", 37):
+            np.testing.assert_array_equal(collecter.a_moins_de(cible, 200), attendu)
+
+    def test_contour_a_200_metres(self):
+        r = self.delimiter(carres((0, 0), 20, 20, 30))
+        ouest, sud, est, nord = r.contours.total_bounds
+        for valeur, attendu in ((ouest, -200), (sud, -200), (est, 780), (nord, 780)):
+            self.assertAlmostEqual(valeur, attendu, delta=25)
+
+    def test_refuse_un_cadre_trop_petit(self):
+        t = gpd.GeoDataFrame(geometry=carres((0, 0), 20, 20, 30), crs=32631)
+        with self.assertRaisesRegex(ValueError, "bord du cadre"):
+            collecter.delimiter(t, (300, 300))
+
+
+class TestModele3D(unittest.TestCase):
+    def test_volume_ferme_et_tourne_vers_l_exterieur(self):
+        carre = np.array([[0, 0, 0], [10, 0, 0], [10, 6, 0], [0, 6, 0]], float)
+        p, teintes, k = tuiles.volume([carre], 4)
+        a, b, c = (p[k.reshape(-1, 3)[:, i]] for i in range(3))
+        # Volume signé des faces (façades et toit ; le fond est à z = 0 et ne compte pas) : positif si tout regarde dehors.
+        self.assertAlmostEqual(float((a * np.cross(b, c)).sum() / 6), 240)
+        self.assertEqual(teintes.max(), 255)
+
+    def test_cour_interieure(self):
+        dehors = np.array([[0, 0, 0], [30, 0, 0], [30, 30, 0], [0, 30, 0]], float)
+        cour = np.array([[10, 10, 0], [10, 20, 0], [20, 20, 0], [20, 10, 0]], float)
+        p, _, k = tuiles.volume([dehors, cour], 5)
+        a, b, c = (p[k.reshape(-1, 3)[:, i]] for i in range(3))
+        self.assertAlmostEqual(float((a * np.cross(b, c)).sum() / 6), 800 * 5)
+
+    def construire(self, dossier):
+        alea = np.random.default_rng(1)
+        geometries = [box(x, y, x + 12, y + 9) for x, y in zip(500_000 + alea.uniform(0, 7000, 3000), 4_070_000 + alea.uniform(0, 5000, 3000))]
+        geometries[0] = Polygon(box(500_000, 4_070_000, 500_060, 4_070_060).exterior, [box(500_020, 4_070_020, 500_040, 4_070_040).exterior])
+        h = alea.uniform(3, 30, 3000)
+        h[5] = np.nan
+        t = gpd.GeoDataFrame({"id_batiment": [f"B{i}" for i in range(3000)], "hauteur_m": h}, geometry=geometries, crs=32631)
+        t["surface_m2"] = t.area
+        chemin = Path(dossier) / "essai.3tz"
+        return tuiles.construire(t, chemin, "essai"), chemin
+
+    def test_archive_complete_et_reproductible(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            resume, chemin = self.construire(a)
+            self.assertEqual(chemin.read_bytes(), self.construire(b)[1].read_bytes())
+            archive = zipfile.ZipFile(chemin)
+            tileset = json.loads(archive.read("tileset.json"))
+            uris, vus = [], []
+
+            def parcourir(noeud):
+                if "content" in noeud:
+                    uris.append(noeud["content"]["uri"])
+                for enfant in noeud.get("children", []):
+                    self.assertLess(enfant["geometricError"], noeud["geometricError"])
+                    parcourir(enfant)
+
+            parcourir(tileset["root"])
+            self.assertEqual(sorted(uris), sorted(n for n in archive.namelist() if n.endswith(".glb")))
+            self.assertEqual(resume["tuiles"], len(uris))
+            for uri in uris:
+                glb = archive.read(uri)
+                self.assertEqual(struct.unpack("<4sII", glb[:12]), (b"glTF", 2, len(glb)))
+                scene = json.loads(glb[20:20 + struct.unpack("<I", glb[12:16])[0]])
+                donnees = glb[28 + struct.unpack("<I", glb[12:16])[0]:]
+                vue = scene["bufferViews"][4]
+                vus += donnees[vue["byteOffset"]:vue["byteOffset"] + vue["byteLength"]].decode().split("B")[1:]
+            self.assertEqual(sorted(map(int, vus)), list(range(3000)))  # chaque bâtiment une seule fois
+
+    def test_index_3tz(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            archive = zipfile.ZipFile(self.construire(dossier)[1])
+            self.assertEqual(archive.namelist()[-1], "@3dtilesIndex1@")
+            index = archive.read("@3dtilesIndex1@")
+            entrees = [struct.unpack("<QQQ", index[i:i + 24]) for i in range(0, len(index), 24)]
+            self.assertEqual(entrees, sorted(entrees))
+            positions = {(bas, haut): position for bas, haut, position in entrees}
+            for info in archive.infolist()[:-1]:
+                self.assertEqual(positions[struct.unpack("<QQ", hashlib.md5(info.filename.encode()).digest())], info.header_offset)
+
+    def test_repere_local(self):
+        m = tuiles.repere_local(3.06, 36.75)
+        np.testing.assert_allclose(m[:3, :3] @ m[:3, :3].T, np.eye(3), atol=1e-12)
+        np.testing.assert_allclose(m[:3, 3], tuiles.geocentrique(np.array([3.06]), np.array([36.75]))[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

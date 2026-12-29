@@ -14,7 +14,8 @@ import { colonnesDe, FORMATS_SORTIE, lignesAPlat } from "../lib/conversion.js";
 import { budgetPublic, questionsRepondues } from "../lib/djazai/budget.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
 import { filtrerLignes, LONGUEUR_MAX_RECHERCHE_LIGNES, trierLignes } from "../lib/lignes.js";
-import { lienPaquetComplet, lienTelechargement, lireTableDonnee } from "../lib/fichiers.js";
+import { cleModele3D, FORMATS_NATIFS, lienPaquetComplet, lienTelechargement, lireTableDonnee } from "../lib/fichiers.js";
+import { lireTuile } from "../lib/modele-3d.js";
 import { chargerChiffresWilayas, codeWilaya, rangDe } from "../lib/wilayas.js";
 import { langueApercu, pageIntrouvable, pagePartage, type FicheApercu } from "../lib/partage.js";
 import { limiteDebit } from "../middleware/limite-debit.js";
@@ -29,11 +30,12 @@ const TAILLE_MAX_REPONSE = 4_000_000; // Vercel refuse les réponses de plus de 
 // Familles de limites : le plus spécifique d'abord (un seul middleware s'applique par requête).
 routesPubliques.use("/v1/datasets/:slug/download", limiteDebit("telechargement"));
 routesPubliques.use("/v1/datasets/:slug/download-link", limiteDebit("telechargement"));
+routesPubliques.use("/v1/datasets/:slug/3d/*", limiteDebit("tuiles"));
 routesPubliques.use("/v1/datasets/:slug/data", limiteDebit("donnees"));
 routesPubliques.use("/v1/datasets/:slug/sample", limiteDebit("donnees"));
 routesPubliques.use("/v1/*", async (c, next) => {
   // Routes à limite propre, et administration (limitée dans routes/admin.ts) : pas de double comptage.
-  if (/^\/v1\/admin\//.test(c.req.path) || /^\/v1\/datasets\/[^/]+\/(download|download-link|data|sample)$/.test(c.req.path)) return next();
+  if (/^\/v1\/admin\//.test(c.req.path) || /^\/v1\/datasets\/[^/]+\/(download|download-link|data|sample|3d\/.+)$/.test(c.req.path)) return next();
   return limiteDebit("lecture")(c, next);
 });
 
@@ -258,7 +260,7 @@ routesPubliques.openapi(
       params: ParamsSlug,
       query: z.object({
         format: z
-          .enum([...FORMATS_SORTIE, "ics", "pdf", "xml", "zip", "package"])
+          .enum([...FORMATS_SORTIE, ...FORMATS_NATIFS, "package"])
           .default("json")
           .openapi({ description: "`package` : paquet complet (zip de tous les fichiers d'origine, README.md, LICENCE.txt, datapackage.json) ; `file` est alors ignoré" }),
         file: NomFichier.optional(),
@@ -289,6 +291,42 @@ routesPubliques.openapi(
 
 routesPubliques.openapi(
   createRoute({
+    method: "get",
+    path: "/v1/datasets/{slug}/3d/{file}/{version}/{tile}",
+    tags: ["Données"],
+    summary: "Tuile d'un modèle 3D (3D Tiles 1.1)",
+    description:
+      "Lecture d'un modèle 3D (fichier `3tz`) tuile par tuile, pour CesiumJS ou toute visionneuse 3D Tiles. Commencez par l'adresse `tileset` " +
+      "donnée par la fiche (`ressources[].fichiers[].tileset`) : elle change quand le modèle change. Pour le modèle complet : `/download?format=3tz`.",
+    request: {
+      params: ParamsSlug.extend({
+        file: NomFichier,
+        version: z.string().regex(/^[0-9a-f]{16}$/),
+        tile: z.string().regex(/^[A-Za-z0-9_-]{1,80}\.(json|glb)$/).openapi({ example: "tileset.json" }),
+      }),
+    },
+    responses: {
+      200: {
+        description: "`tileset.json` ou une tuile glTF binaire",
+        content: { "application/json": { schema: z.looseObject({}) }, "model/gltf-binary": { schema: z.string().openapi({ format: "binary" }) } },
+      },
+      ...reponsesErreur(400, 403, 404, 413, 429),
+    },
+  }),
+  async (c) => {
+    const { slug, file, version, tile } = c.req.valid("param");
+    const accepteGzip = /\bgzip\b/.test(c.req.header("accept-encoding") ?? "");
+    const { corps, gzip } = await lireTuile(await cleModele3D(slug, file, version), tile, accepteGzip);
+    mettreEnCache(c, "tuile");
+    c.header("Content-Type", tile.endsWith(".json") ? "application/json" : "model/gltf-binary");
+    c.header("Vary", "Accept-Encoding");
+    if (gzip) c.header("Content-Encoding", "gzip");
+    return c.body(corps as Uint8Array<ArrayBuffer>) as never;
+  }
+);
+
+routesPubliques.openapi(
+  createRoute({
     method: "post",
     path: "/v1/datasets/{slug}/download-link",
     tags: ["Données"],
@@ -303,7 +341,7 @@ routesPubliques.openapi(
       params: ParamsSlug,
       query: z.object({
         format: z
-          .enum([...FORMATS_SORTIE, "ics", "pdf", "xml", "zip", "package"])
+          .enum([...FORMATS_SORTIE, ...FORMATS_NATIFS, "package"])
           .default("json")
           .openapi({ description: "`package` : paquet complet (zip de tous les fichiers d'origine, README.md, LICENCE.txt, datapackage.json) ; `file` est alors ignoré" }),
         file: NomFichier.optional(),

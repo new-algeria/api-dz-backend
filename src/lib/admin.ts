@@ -268,13 +268,17 @@ export async function renommerDonnee(ancien: string, nouveau: string, illustrati
 
 // ---------------------------------------------------------------- Fichiers et versions
 
-export const FORMATS_ENVOI = ["json", "geojson", "csv", "ics"] as const;
+export const FORMATS_ENVOI = ["json", "geojson", "csv", "ics", "parquet", "3tz"] as const;
 const TYPES_ENVOI: Record<(typeof FORMATS_ENVOI)[number], string> = {
   json: "application/json",
   geojson: "application/geo+json",
   csv: "text/csv",
   ics: "text/calendar",
+  parquet: "application/vnd.apache.parquet",
+  "3tz": "application/vnd.maxar.archive.3tz+zip",
 };
+/** Formats binaires : jamais principaux, l'aperçu et le nombre de lignes viennent toujours d'un tableau. */
+const FORMATS_SANS_TABLEAU: readonly string[] = ["parquet", "3tz"];
 export const TAILLE_MAX_FICHIER = 100 * 1024 * 1024;
 /** Fichiers d'une version relus en même temps (un par un, une grosse version dépassait la durée d'une fonction Vercel). */
 const LECTURES_SIMULTANEES = 4;
@@ -321,7 +325,7 @@ async function retirerVersionsOrphelines(datasetId: string, numero: string, vers
 export interface FichierVersion {
   cle: string;
   nom: string;
-  format: FormatSource | "ics";
+  format: (typeof FORMATS_ENVOI)[number];
   principal?: boolean;
 }
 
@@ -357,6 +361,9 @@ export async function publierVersion(
   if (!complement && fichiers.filter((fichier) => fichier.principal).length !== 1) {
     throw new ErreurApi(400, "invalid_files", "Exactement un fichier doit être principal.");
   }
+  if (fichiers.some((fichier) => fichier.principal && FORMATS_SANS_TABLEAU.includes(fichier.format))) {
+    throw new ErreurApi(400, "invalid_files", "Un fichier Parquet ou 3D Tiles ne peut pas être principal : choisissez un JSON, un GeoJSON ou un CSV.");
+  }
 
   // Quelques fichiers à la fois : seuls le principal et les calendriers sont gardés en mémoire, les autres passent en flux.
   const analyses = await enParallele(fichiers, LECTURES_SIMULTANEES, async (fichier) => {
@@ -384,7 +391,7 @@ export async function publierVersion(
         }
         if (fichier.principal) description = { colonnes: [], apercu: [], nbLignes: compterEvenementsICS(texte) };
       } else if (fichier.principal) {
-        description = decrireTable(lireTable(texte, fichier.format));
+        description = decrireTable(lireTable(texte, fichier.format as FormatSource));
       }
     } else {
       const lecteur = reponse.body?.getReader();

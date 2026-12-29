@@ -61,6 +61,8 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   "potentiel-solaire-wilayas",
   "potentiel-eolien-wilayas",
   "partenaires-algerie",
+  // Trois agglomérations seulement, déjà résumées par commune.
+  "batiments-3d",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */

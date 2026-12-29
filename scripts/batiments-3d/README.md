@@ -1,0 +1,63 @@
+# Alger, Oran et Constantine en 3D
+
+Donnée `batiments-3d` : un peu plus d'un million de bâtiments, un par un, avec leur contour, leur hauteur estimée et un modèle 3D par
+agglomération, affiché sur la fiche du site avec CesiumJS. Indépendante de `batiments-communes` (`scripts/batiments/`),
+qui ne garde que des totaux par commune.
+
+## Fonctionnement
+
+| Étape | Fichier | Ce qu'il fait |
+|---|---|---|
+| 1 | `collecter.py` | Empreintes Google Open Buildings v3 autour de chaque ville, périmètre de l'agglomération, commune de chaque bâtiment |
+| 2 | `hauteurs.py` | Hauteur de chaque bâtiment, lue à distance dans Open Buildings 2.5D Temporal (2023) |
+| 3 | `tuiles.py` | Modèle 3D Tiles 1.1 dans une archive `.3tz` |
+| — | `calculer.py` | Enchaîne le tout, écrit GeoParquet, tableau par commune, contours et `rapport.json` |
+| 4 | `contenu.ts`, `publier.ts` | Textes de la fiche, contrôles, publication par l'API |
+| à la main | `verifier_hauteurs.py` | Compare les hauteurs aux étages connus dans OpenStreetMap |
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r scripts/batiments-3d/requirements.txt
+python -m unittest discover -s scripts/batiments-3d
+python scripts/batiments-3d/calculer.py --cache CACHE --sortie SORTIE     # trois villes : environ 10 min, 5 Go de mémoire
+npx tsx scripts/batiments-3d/publier.ts --essai --sortie SORTIE           # ne publie rien
+```
+
+Le premier passage télécharge trois tuiles d'empreintes (1,8 Go) dans `CACHE`. Workflow : `batiments-3d-sync.yml`.
+
+## Choix techniques
+
+- **Périmètre.** Règle de l'ONS (*Armature urbaine 2008*, 4.2.4) appliquée au bâti d'aujourd'hui : au moins 100 constructions, aucune à
+  plus de 200 m de la plus proche, contour à 200 m. Calcul sur une grille de 10 m (distance au bâti), pas par réunion de tampons : la
+  mémoire ne dépend pas du nombre de bâtiments. Le calcul s'arrête si l'agglomération touche le bord du cadre de recherche.
+- **Villes satellites.** La règle stricte laisse dehors Ali Mendjeli et El Khroub, à quelques centaines de mètres de Constantine. On ajoute
+  les ensembles d'au moins 10 000 bâtiments à moins de 1,5 km (`zone` = `satellite`). C'est **notre** choix, pas celui de l'ONS. Blida, à
+  plus de 2 km de l'agglomération d'Alger, n'en fait pas partie.
+- **Identifiants.** Le « plus code » fourni par Google : il ne dépend ni de l'ordre de lecture ni du périmètre. Deux bâtiments qui
+  partagent un code sont départagés par leurs coordonnées (`-2`).
+- **Hauteurs.** Raster fourni à 0,5 m, précision réelle d'environ 4 m : on lit la vue réduite à 2 m, moyenne exacte des pixels d'origine,
+  16 fois plus légère. Médiane des pixels de présence ≥ 0,5. Sans pixel exploitable, la hauteur reste **vide**.
+- **3D Tiles.** Carreaux de 4 km puis quarts ; chaque tuile garde ses 1 200 plus gros bâtiments et passe les autres (raffinement ADD) :
+  aucun bâtiment n'est envoyé deux fois. Positions au pas de 10 cm, compression meshopt puis zip. L'ombrage est dessiné dans le modèle,
+  donc la couleur d'un toit est exactement celle de la légende.
+- **Une archive par ville** plutôt que des centaines de fichiers : l'API lit chaque tuile par morceau dans R2
+  (`/v1/datasets/batiments-3d/3d/…`, `src/lib/modele-3d.ts`), R2 reste privé, et une version se publie d'un bloc.
+- **Reproductible.** Mêmes sources, mêmes fichiers à l'octet près ; `fichiers-3d` porte leurs empreintes et déclenche une version quand l'une change.
+
+## Limites, à toujours rappeler
+
+- Hauteurs **estimées**, jamais mesurées : 4 m d'écart en moyenne avec les étages connus à Alger (8 518 bâtiments, décembre 2026).
+- Périmètre **calculé**, ni officiel ni identique aux cartes de l'ONS de 2008.
+- Volumes simplifiés (toit plat) sur un **sol plat** : ni les collines d'Alger, ni les gorges du Rhumel.
+
+## Étendre à une autre ville
+
+Ajouter une ligne à `VILLES` (`collecter.py`), à `VILLES` et `ATTENDUS` (`contenu.ts`), et une vue de départ dans `VUES_VILLES` du site
+(`src/lib/batiments-3d.ts`, dépôt data-dz). Pour tout le pays : un fichier par wilaya, les limites de taille de l'API (100 Mo) étant déjà
+à moitié atteintes par Alger.
+
+## Licences
+
+Google Open Buildings v3 et 2.5D Temporal : CC BY 4.0 ou ODbL 1.0 au choix. Communes : GeoAlgeria, ODbL 1.0. La base réunit les deux :
+elle est publiée sous **ODbL 1.0**, comme `batiments-communes`. Mention « Contient des données Copernicus Sentinel modifiées ». Overture
+et OpenStreetMap ne servent qu'au contrôle des hauteurs : rien n'en est republié.

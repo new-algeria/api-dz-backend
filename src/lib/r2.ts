@@ -76,6 +76,14 @@ export async function lireObjet(cle: string): Promise<Response | null> {
   return reponse;
 }
 
+/** Morceau d'un objet (`bytes=0-99`, ou `bytes=-100` pour la fin) : jamais l'objet entier. */
+export async function lireMorceau(cle: string, plage: string): Promise<Uint8Array | null> {
+  const reponse = await clientR2().fetch(urlObjet(verifierCle(cle)).toString(), { headers: { Range: plage } });
+  if (reponse.status === 404) return null;
+  if (!reponse.ok) throw new Error(`R2 GET ${reponse.status} pour ${cle} (${plage})`);
+  return new Uint8Array(await reponse.arrayBuffer());
+}
+
 export async function infosObjet(cle: string): Promise<{ taille: number; typeContenu: string | null } | null> {
   const reponse = await clientR2().fetch(urlObjet(verifierCle(cle)).toString(), { method: "HEAD" });
   if (reponse.status === 404) return null;
