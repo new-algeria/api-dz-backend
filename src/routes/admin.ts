@@ -61,7 +61,7 @@ routesAdmin.openAPIRegistry.registerComponent("securitySchemes", "jeton", {
 
 routesAdmin.use(
   "/v1/admin/*",
-  async (c, next) => limiteDebit(/\\/3d(?:\\/|$)/.test(c.req.path) ? "tuiles" : "admin")(c, next),
+  async (c, next) => limiteDebit(c.req.path.includes("/3d") ? "tuiles" : "admin")(c, next),
   exigerAdmin,
   async (c, next) => {
     sansCache(c);
