@@ -515,7 +515,7 @@ const nomLogiqueModeleAdmin = (fichier: FichierModeleAdmin) =>
 /** Fichiers 3TZ de la version courante, réservés à une requête qui a déjà passé exigerAdmin. */
 async function fichiersModeles3DAdmin(slug: string): Promise<FichierModeleAdmin[]> {
   const donnee = await chargerDonneeAdmin(slug);
-  if (estRestreinte(donnee)) {
+  if (estRestreinte(donnee as { diffusion_restreinte?: unknown })) {
     throw new ErreurApi(403, "not_redistributable", "Ces données ne sont pas redistribuées par data-dz.");
   }
   const { data, error } = await supabaseAdmin()
