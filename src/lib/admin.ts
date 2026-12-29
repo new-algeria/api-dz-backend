@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { Acteur } from "../types.js";
-import { avecIllustration, SOURCE_FICHIERS } from "./catalogue.js";
+import { lireConfig } from "../config.js";
+import { avecIllustration, empreinteModele, estRestreinte, SOURCE_FICHIERS } from "./catalogue.js";
 import { decrireTable, lireTable, type FormatSource } from "./conversion.js";
 import { ErreurApi, introuvable } from "./erreurs.js";
 import { enParallele } from "./parallele.js";
@@ -486,6 +487,84 @@ export async function lienFichierAdmin(slug: string, nom: string, format?: strin
   );
   if (fichiers.length === 0) throw introuvable("Fichier");
   return lienSigne(fichiers[0].cle_stockage, { expiration: 600 });
+}
+
+
+ // ---------------------------------------------------------------- Modèles 3D privés (aperçu administrateur)
+
+interface FichierModeleAdmin {
+  nom: string | null;
+  format: string;
+  cle_stockage: string;
+  taille_octets: number | null;
+  sha256?: string | null;
+}
+
+interface ModeleAdminOuvert {
+  cle: string;
+  fin: number;
+}
+
+const modelesAdminOuverts = new Map<string, ModeleAdminOuvert>();
+const DUREE_MODELE_ADMIN_MS = 60_000;
+const VILLES_MODELE_ADMIN = new Set(["alger", "oran", "constantine"]);
+
+const nomLogiqueModeleAdmin = (fichier: FichierModeleAdmin) =>
+  fichier.nom ?? fichier.cle_stockage.split("/").pop()!.replace(/\.[^.]+$/, "");
+
+/** Fichiers 3TZ de la version courante, réservés à une requête qui a déjà passé exigerAdmin. */
+async function fichiersModeles3DAdmin(slug: string): Promise<FichierModeleAdmin[]> {
+  const donnee = await chargerDonneeAdmin(slug);
+  if (estRestreinte(donnee as { diffusion_restreinte?: unknown })) {
+    throw new ErreurApi(403, "not_redistributable", "Ces données ne sont pas redistribuées par data-dz.");
+  }
+  const { data, error } = await supabaseAdmin()
+    .from("datasets")
+    .select("versions!datasets_version_courante_fk ( fichiers ( nom, format, cle_stockage, taille_octets, sha256 ) )")
+    .eq("id", donnee.id)
+    .maybeSingle();
+  if (error) throw erreurBase(error);
+  const versions = data?.versions as { fichiers?: FichierModeleAdmin[] | null } | null;
+  return (versions?.fichiers ?? []).filter((fichier) => fichier.format.toLowerCase() === "3tz");
+}
+
+/** Liste les modèles effectivement exploitables par le visualiseur Cesium existant. */
+export async function listerModeles3DAdmin(slug: string) {
+  const fichiers = await fichiersModeles3DAdmin(slug);
+  const modeles = [];
+  for (const fichier of fichiers) {
+    const id = nomLogiqueModeleAdmin(fichier);
+    if (!id.startsWith("modele-3d-")) continue;
+    const ville = id.slice("modele-3d-".length);
+    if (!VILLES_MODELE_ADMIN.has(ville)) continue;
+    const version = empreinteModele(fichier);
+    const cleCache = slug + "/" + id + "/" + version;
+    modelesAdminOuverts.set(cleCache, { cle: fichier.cle_stockage, fin: Date.now() + DUREE_MODELE_ADMIN_MS });
+    modeles.push({
+      id,
+      ville,
+      taille: fichier.taille_octets,
+      url: lireConfig().URL_API + "/v1/admin/datasets/" + encodeURIComponent(slug) + "/3d/" + encodeURIComponent(id) + "/" + version + "/tileset.json",
+    });
+  }
+  if (modelesAdminOuverts.size > 50) modelesAdminOuverts.clear();
+  return modeles;
+}
+
+/** Résout chaque tuile sur le fichier courant et refuse toute empreinte qui ne correspond plus. */
+export async function cleModele3DAdmin(slug: string, nom: string, version: string): Promise<string> {
+  const identifiant = slug + "/" + nom + "/" + version;
+  const connu = modelesAdminOuverts.get(identifiant);
+  if (connu && connu.fin > Date.now()) return connu.cle;
+
+  const fichiers = await fichiersModeles3DAdmin(slug);
+  const fichier = fichiers.find((candidat) => nomLogiqueModeleAdmin(candidat) === nom);
+  if (!fichier || empreinteModele(fichier) !== version) {
+    throw new ErreurApi(404, "outdated_model", "Ce modèle 3D a été remplacé : rechargez l'aperçu pour obtenir sa nouvelle adresse.");
+  }
+  if (modelesAdminOuverts.size > 50) modelesAdminOuverts.clear();
+  modelesAdminOuverts.set(identifiant, { cle: fichier.cle_stockage, fin: Date.now() + DUREE_MODELE_ADMIN_MS });
+  return fichier.cle_stockage;
 }
 
 // ---------------------------------------------------------------- Illustration

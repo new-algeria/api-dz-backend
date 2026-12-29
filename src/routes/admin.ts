@@ -9,6 +9,8 @@ import {
   enregistrerIllustration,
   FORMATS_ENVOI,
   lienFichierAdmin,
+  listerModeles3DAdmin,
+  cleModele3DAdmin,
   listerDonneesAdmin,
   listerSourcesAdmin,
   modifierDonnee,
@@ -27,6 +29,7 @@ import { chargerChiffresHebdo, construireResumeHebdo, semaineEcoulee } from "../
 import { supabaseAdmin } from "../lib/supabase.js";
 import { publierProposition } from "../lib/propositions.js";
 import { ErreurApi } from "../lib/erreurs.js";
+import { lireTuile } from "../lib/modele-3d.js";
 import { chargerSynchro, DECLENCHEURS, enregistrerExecution, listerSynchros, modifierSynchro, STATUTS_EXECUTION } from "../lib/synchro.js";
 import {
   classerTag,
@@ -56,10 +59,15 @@ routesAdmin.openAPIRegistry.registerComponent("securitySchemes", "jeton", {
     "Session Supabase d'un administrateur (ou d'un membre dont le rôle porte la permission : `synchro.gerer` pour `/v1/admin/sync`, sinon `donnees.gerer`), ou clé des scripts de synchronisation.",
 });
 
-routesAdmin.use("/v1/admin/*", limiteDebit("admin"), exigerAdmin, async (c, next) => {
-  sansCache(c);
-  await next();
-});
+routesAdmin.use(
+  "/v1/admin/*",
+  async (c, next) => limiteDebit(c.req.path.includes("/3d") ? "tuiles" : "admin")(c, next),
+  exigerAdmin,
+  async (c, next) => {
+    sansCache(c);
+    await next();
+  }
+);
 const limiteImage = bodyLimit({
   maxSize: TAILLE_MAX_ILLUSTRATION + 64 * 1024,
   onError: () => {
@@ -351,6 +359,61 @@ routesAdmin.openapi(
   async (c) => {
     const { slug, file } = c.req.valid("param");
     return c.redirect(await lienFichierAdmin(slug, file, c.req.valid("query").format), 302);
+  }
+);
+
+// ---------------------------------------------------------------- Aperçu 3D privé
+
+routesAdmin.openapi(
+  createRoute({
+    method: "get",
+    path: "/v1/admin/datasets/{slug}/3d",
+    tags: ["Administration"],
+    summary: "Modèles 3D privés de la version courante",
+    description: "Liste les modèles 3TZ de l'aperçu administrateur. Les URL de tuiles restent protégées par la session.",
+    security: securite,
+    request: { params: ParamsSlug },
+    responses: {
+      ...ok(z.object({
+        data: z.array(z.object({ id: z.string(), ville: z.string(), taille: z.number().nullable(), url: z.url() })),
+      }), "Modèles 3D"),
+      ...reponsesErreur(401, 403, 404),
+    },
+  }),
+  async (c) => c.json({ data: await listerModeles3DAdmin(c.req.valid("param").slug) }, 200)
+);
+
+routesAdmin.openapi(
+  createRoute({
+    method: "get",
+    path: "/v1/admin/datasets/{slug}/3d/{file}/{version}/{tile}",
+    tags: ["Administration"],
+    summary: "Tuile d'un modèle 3D privé",
+    description: "Lecture authentifiée tuile par tuile d'un modèle 3TZ utilisé dans l'aperçu d'une donnée non publiée.",
+    security: securite,
+    request: {
+      params: ParamsSlug.extend({
+        file: NomFichier.openapi({ param: { name: "file", in: "path" } }),
+        version: z.string().regex(/^[0-9a-f]{16}$/),
+        tile: z.string().regex(/^[A-Za-z0-9_-]{1,80}\.(json|glb)$/),
+      }),
+    },
+    responses: {
+      200: {
+        description: "tileset.json ou tuile glTF binaire",
+        content: { "application/json": { schema: z.looseObject({}) }, "model/gltf-binary": { schema: z.string().openapi({ format: "binary" }) } },
+      },
+      ...reponsesErreur(401, 403, 404, 413),
+    },
+  }),
+  async (c) => {
+    const { slug, file, version, tile } = c.req.valid("param");
+    const accepteGzip = /\bgzip\b/.test(c.req.header("accept-encoding") ?? "");
+    const { corps, gzip } = await lireTuile(await cleModele3DAdmin(slug, file, version), tile, accepteGzip);
+    c.header("Content-Type", tile.endsWith(".json") ? "application/json" : "model/gltf-binary");
+    c.header("Vary", "Accept-Encoding");
+    if (gzip) c.header("Content-Encoding", "gzip");
+    return c.body(corps as Uint8Array<ArrayBuffer>) as never;
   }
 );
 
