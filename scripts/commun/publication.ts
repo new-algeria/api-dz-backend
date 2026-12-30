@@ -12,9 +12,9 @@ import { appendFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ClientApi, ErreurAppel } from "../osm/api.js";
 
-export type FormatFichier = "json" | "csv" | "geojson" | "parquet" | "3tz";
+export type FormatFichier = "json" | "csv" | "geojson" | "parquet" | "3tz" | "glb";
 /** Envoyés tels quels et jamais relus : c'est leur empreinte SHA-256 qui est comparée à celle de la version en ligne. */
-const BINAIRES: readonly FormatFichier[] = ["parquet", "3tz"];
+const BINAIRES: readonly FormatFichier[] = ["parquet", "3tz", "glb"];
 
 export interface FichierPublie {
   nom: string;

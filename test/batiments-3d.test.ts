@@ -3,18 +3,18 @@ import { champs, controler, FICHIERS, resume, type RapportBatiments3D } from "..
 
 const ville = (code: string, nom: string, batiments: number, satellites: string[] = []) => ({
   code, ville: nom, batiments, satellites, part_avec_hauteur_pct: 88.3, hauteur_mediane_m: 7.6, hauteur_p90_m: 14, immeubles_19m_et_plus: 1234,
-  emprise_km2: 100, surface_km2: 1089, tuiles: 1402,
+  emprise_km2: 100, surface_km2: 1089, tuiles: 1402, centre_batiments: 11_781,
 });
 const rapport: RapportBatiments3D = {
   annee_hauteur: 2023, seuil_confiance: 0.75, seuil_presence: 0.5, ecart_max_m: 200, satellite_batiments_min: 10_000, satellite_ecart_max_m: 1500,
-  batiments: 1_016_000, octets_max: 60_000_000,
+  batiments: 1_016_000, octets_max: 60_000_000, centre_cote_m: 4000,
   villes: [ville("alger", "Alger", 752_233, ["Meftah", "Boufarik"]), ville("oran", "Oran", 168_000), ville("constantine", "Constantine", 95_101, ["El Khroub", "Ali Mendjeli"])],
   nb_lignes: {},
 };
 
 describe("bâtiments en 3D", () => {
-  it("ne publie que les trois modèles 3D", () => {
-    expect(FICHIERS.flatMap((f) => f.formats.map((format) => `${f.nom}.${format}`))).toEqual(["modele-3d-alger.3tz", "modele-3d-oran.3tz", "modele-3d-constantine.3tz"]);
+  it("ne publie que les trois modèles 3D et les trois maquettes du centre", () => {
+    expect(FICHIERS.flatMap((f) => f.formats.map((format) => `${f.nom}.${format}`))).toEqual(["modele-3d-alger.3tz", "modele-3d-oran.3tz", "modele-3d-constantine.3tz", "centre-alger.glb", "centre-oran.glb", "centre-constantine.glb"]);
     expect(FICHIERS.filter((f) => f.principal).map((f) => f.nom)).toEqual(["modele-3d-alger"]);
     expect(champs(rapport).readme).not.toMatch(/GeoParquet|hauteurs-communes|contours-agglomerations|fichiers-3d/);
   });
@@ -28,6 +28,8 @@ describe("bâtiments en 3D", () => {
     expect(readme).toContain("**calculé, pas officiel**");
     expect(readme).toContain("GeoAlgeria par Yasser's studio");
     expect(readme).toContain("données Copernicus Sentinel modifiées");
+    expect(readme).toContain("un carré de 4 km de côté (11 781 bâtiments à Alger, ");
+    expect(readme).toContain("Le sol, les rues et la mer n'y sont pas");
     expect(description.fr).toContain("hauteur estimée");
     expect(licence_code).toBe("ODbL-1.0");
     expect(infos_source.nb_enregistrements).toBe(1_016_000);
@@ -41,6 +43,7 @@ describe("bâtiments en 3D", () => {
     expect(() => controler(avec(0, { batiments: 90_000 }))).toThrow(/ordre de grandeur/);
     expect(() => controler(avec(1, { part_avec_hauteur_pct: 20 }))).toThrow(/raster manquant/);
     expect(() => controler(avec(2, { hauteur_mediane_m: 60 }))).toThrow(/invraisemblable/);
+    expect(() => controler(avec(1, { centre_batiments: 0 }))).toThrow(/maquette du centre/);
     expect(() => controler({ ...rapport, octets_max: 120_000_000 })).toThrow(/100 Mo/);
   });
 });

@@ -17,7 +17,7 @@ const FORMATS_SOURCE: FormatSource[] = ["geojson", "json", "csv"];
  * seul le format d'origine reste téléchargeable. Le plus gros fichier actuel pèse 15 Mo.
  */
 export const TAILLE_MAX_CONVERSION = 60 * 1024 * 1024;
-const TYPES_NATIFS: Record<string, string> = { ...TYPES_CONTENU, xml: "application/xml", zip: "application/zip", pdf: "application/pdf", ics: "text/calendar", parquet: "application/vnd.apache.parquet", "3tz": "application/vnd.maxar.archive.3tz+zip" };
+const TYPES_NATIFS: Record<string, string> = { ...TYPES_CONTENU, xml: "application/xml", zip: "application/zip", pdf: "application/pdf", ics: "text/calendar", parquet: "application/vnd.apache.parquet", "3tz": "application/vnd.maxar.archive.3tz+zip", glb: "model/gltf-binary" };
 
 /** `prive` : donnée non publiée comprise, pour l'aperçu de l'équipe (routes `/v1/admin/datasets/…`). */
 async function fichiersDe(slug: string, nom?: string, prive = false) {
@@ -67,7 +67,7 @@ async function lireSource(fichier: FichierInterne & { format: FormatSource }): P
  * rangée dans `exports/<empreinte>/`, puis lien vers ce fichier.
  */
 /** Formats livrés seulement tels quels, sans conversion. */
-export const FORMATS_NATIFS = ["ics", "pdf", "xml", "zip", "parquet", "3tz"] as const;
+export const FORMATS_NATIFS = ["ics", "pdf", "xml", "zip", "parquet", "3tz", "glb"] as const;
 type FormatNatif = (typeof FORMATS_NATIFS)[number];
 
 function estFormatNatif(format: FormatSortie | FormatNatif): format is FormatNatif {

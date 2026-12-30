@@ -58,6 +58,17 @@ def geocentrique(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
     return np.stack([n * np.cos(p) * np.cos(l), n * np.cos(p) * np.sin(l), n * (1 - E2) * np.sin(p)], 1)
 
 
+def trianguler(anneaux: list[np.ndarray]) -> np.ndarray:
+    """Triangles d'une surface plane (cours comprises), tournés vers le haut ; indices dans les anneaux mis bout à bout."""
+    sommets = np.concatenate(anneaux)
+    fins = np.cumsum([len(a) for a in anneaux]).astype("uint32")
+    triangles = mapbox_earcut.triangulate_float64(sommets[:, :2], fins).astype("int64").reshape(-1, 3)
+    a, b, c = (sommets[triangles[:, i], :2] for i in range(3))
+    envers = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]) < 0
+    triangles[envers] = triangles[envers][:, ::-1]
+    return triangles
+
+
 def volume(anneaux: list[np.ndarray], hauteur: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Façades et toit d'un bâtiment. Anneaux (n, 3) sans point répété, extérieur d'abord dans le sens direct.
 
@@ -79,12 +90,7 @@ def volume(anneaux: list[np.ndarray], hauteur: float) -> tuple[np.ndarray, np.nd
         indices.append((depart + np.array([0, 1, 2, 0, 2, 3])).ravel())
         base += 4 * len(anneau)
     sommets = np.concatenate(anneaux)
-    fins = np.cumsum([len(a) for a in anneaux]).astype("uint32")
-    toit = mapbox_earcut.triangulate_float64(sommets[:, :2], fins).astype("int64").reshape(-1, 3)
-    # Triangles du toit tournés vers le haut.
-    a, b, c = (sommets[toit[:, i], :2] for i in range(3))
-    envers = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]) < 0
-    toit[envers] = toit[envers][:, ::-1]
+    toit = trianguler(anneaux)
     positions.append(sommets + np.array([0, 0, hauteur]))
     teintes.append(np.full(len(sommets), 255))
     indices.append((base + toit).ravel())

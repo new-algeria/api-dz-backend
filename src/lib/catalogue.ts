@@ -417,7 +417,7 @@ export interface OrigineDonnee {
  * des fichiers OpenStreetMap ; la fiche propose alors de choisir la source à télécharger).
  */
 const FORMATS_TABLEAU: readonly string[] = ["geojson", "json", "csv"];
-const FORMATS_BINAIRES = ["parquet", "3tz"] as const;
+const FORMATS_BINAIRES = ["parquet", "3tz", "glb"] as const;
 
 /** Partie de l'adresse d'un modèle 3D qui change avec son contenu : ses tuiles peuvent rester en cache. */
 export function empreinteModele(fichier: Pick<FichierInterne, "sha256" | "cle_stockage">): string {

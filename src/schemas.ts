@@ -53,7 +53,7 @@ const Ressource = z
         tileset: z.url().optional().openapi({ description: "Modèle 3D (format 3tz) : adresse du `tileset.json` à ouvrir dans CesiumJS ou une autre visionneuse 3D Tiles" }),
       })
     ),
-    telechargements: z.array(z.object({ format: z.enum([...FORMATS_SORTIE, "parquet", "3tz"]), natif: z.boolean(), url: z.url() })),
+    telechargements: z.array(z.object({ format: z.enum([...FORMATS_SORTIE, "parquet", "3tz", "glb"]), natif: z.boolean(), url: z.url() })),
   })
   .openapi("Ressource", { description: "Un fichier de la donnée, dans ses formats d'origine et les formats de téléchargement." });
 
