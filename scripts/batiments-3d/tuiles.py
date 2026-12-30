@@ -102,8 +102,12 @@ def _aligner(donnees: bytes, pas: int = 8) -> bytes:
 
 
 def ecrire_glb(positions: np.ndarray, teintes: np.ndarray, indices: np.ndarray, numeros: np.ndarray,
-               hauteurs: np.ndarray, surfaces: np.ndarray, ids: list[str]) -> bytes:
-    """GLB compact : positions sur 16 bits, et par bâtiment son identifiant, sa hauteur et sa surface."""
+               hauteurs: np.ndarray, surfaces: np.ndarray, ids: list[str], textes_en_plus: dict[str, list[str]] | None = None,
+               codes_en_plus: dict[str, np.ndarray] | None = None) -> bytes:
+    """GLB compact : positions sur 16 bits, et par bâtiment son identifiant, sa hauteur et sa surface.
+
+    `textes_en_plus` et `codes_en_plus` (0 à 255) ajoutent des propriétés par bâtiment ; sans eux, rien ne change.
+    """
     # glTF : axe Y vers le haut. (est, nord, haut) → (est, haut, −nord).
     p = np.stack([positions[:, 0], positions[:, 2], -positions[:, 1]], 1)
     bas, haut = p.min(0), p.max(0)
@@ -131,6 +135,14 @@ def ecrire_glb(positions: np.ndarray, teintes: np.ndarray, indices: np.ndarray, 
         hauteurs.astype("<f4").tobytes(), np.round(surfaces).astype("<u4").tobytes(),
         b"".join(textes), np.concatenate([[0], np.cumsum([len(t) for t in textes])]).astype("<u4").tobytes(),
     ]
+    supplement = {}
+    for nom, valeurs in (textes_en_plus or {}).items():
+        octets = [v.encode() for v in valeurs]
+        supplement[nom] = ({"type": "STRING"}, {"values": 2 + len(tableaux), "stringOffsets": 3 + len(tableaux)})
+        tableaux += [b"".join(octets), np.concatenate([[0], np.cumsum([len(o) for o in octets])]).astype("<u4").tobytes()]
+    for nom, valeurs in (codes_en_plus or {}).items():
+        supplement[nom] = ({"type": "SCALAR", "componentType": "UINT8"}, {"values": 2 + len(tableaux)})
+        tableaux.append(np.asarray(valeurs, "u1").tobytes())
     vues, corps, decompresse = [], b"", 0
     for morceau, nombre, pas, mode, cible in maillages:
         vue = {"buffer": 1, "byteOffset": decompresse, "byteLength": nombre * pas, "target": cible, "extensions": {"EXT_meshopt_compression": {
@@ -168,9 +180,11 @@ def ecrire_glb(positions: np.ndarray, teintes: np.ndarray, indices: np.ndarray, 
                 "id": {"type": "STRING"},
                 "hauteur": {"type": "SCALAR", "componentType": "FLOAT32", "noData": 0, "description": "Hauteur estimée, en mètres"},
                 "surface": {"type": "SCALAR", "componentType": "UINT32", "description": "Emprise au sol, en m²"},
+                **{nom: classe for nom, (classe, _) in supplement.items()},
             }}}},
             "propertyTables": [{"class": "batiment", "count": len(ids), "properties": {
                 "id": {"values": 4, "stringOffsets": 5}, "hauteur": {"values": 2}, "surface": {"values": 3},
+                **{nom: table for nom, (_, table) in supplement.items()},
             }}],
         }},
     }

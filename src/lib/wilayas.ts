@@ -61,8 +61,9 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   "potentiel-solaire-wilayas",
   "potentiel-eolien-wilayas",
   "partenaires-algerie",
-  // Trois agglomérations seulement, déjà résumées par commune.
+  // Trois agglomérations et la Casbah seulement : des modèles 3D, sans lignes à compter.
   "batiments-3d",
+  "casbah-alger-3d",
   // Arrêts de bus relevés à Alger seulement : les autres wilayas n'en auraient que quelques-uns, au bout d'une ligne.
   "arrets-et-lignes-de-bus-d-alger",
 ]);

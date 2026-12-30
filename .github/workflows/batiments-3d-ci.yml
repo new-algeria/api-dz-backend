@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "scripts/batiments-3d/**"
+      - "scripts/casbah/**"
       - ".github/workflows/batiments-3d-ci.yml"
   workflow_dispatch:
 
@@ -23,6 +24,8 @@ jobs:
       - name: Installer les dépendances
         run: pip install -q -r scripts/batiments-3d/requirements.txt
       - name: Vérifier la syntaxe Python
-        run: python -m compileall -q scripts/batiments-3d
+        run: python -m compileall -q scripts/batiments-3d scripts/casbah
       - name: Tester l'agglomération, les hauteurs et les modèles 3D
         run: python -m unittest discover -s scripts/batiments-3d
+      - name: Tester la maquette de la Casbah
+        run: python -m unittest discover -s scripts/casbah
