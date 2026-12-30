@@ -63,6 +63,8 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   "partenaires-algerie",
   // Trois agglomérations seulement, déjà résumées par commune.
   "batiments-3d",
+  // Arrêts de bus relevés à Alger seulement : les autres wilayas n'en auraient que quelques-uns, au bout d'une ligne.
+  "arrets-et-lignes-de-bus-d-alger",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */
