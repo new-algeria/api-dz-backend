@@ -10,11 +10,10 @@ import {
   listerSources,
   versFiche,
 } from "../lib/catalogue.js";
-import { colonnesDe, FORMATS_SORTIE, lignesAPlat } from "../lib/conversion.js";
+import { FORMATS_SORTIE } from "../lib/conversion.js";
 import { budgetPublic, questionsRepondues } from "../lib/djazai/budget.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
-import { filtrerLignes, LONGUEUR_MAX_RECHERCHE_LIGNES, trierLignes } from "../lib/lignes.js";
-import { cleModele3D, FORMATS_NATIFS, lienPaquetComplet, lienTelechargement, lireTableDonnee } from "../lib/fichiers.js";
+import { cleModele3D, FORMATS_NATIFS, lienPaquetComplet, lienTelechargement } from "../lib/fichiers.js";
 import { lireTuile } from "../lib/modele-3d.js";
 import { chargerChiffresWilayas, codeWilaya, rangDe } from "../lib/wilayas.js";
 import { langueApercu, pageIntrouvable, pagePartage, type FicheApercu } from "../lib/partage.js";
@@ -22,10 +21,9 @@ import { limiteDebit } from "../middleware/limite-debit.js";
 import { FicheDonnee, NomFichier, Pagination, ParamsSlug, reponsesErreur, ResumeDonnee } from "../schemas.js";
 import type { EnvApp } from "../types.js";
 import { crochetValidation } from "../validation.js";
+import { creerLien, Echantillon, LienFichier, lireEchantillon, lirePage, PageLignes, ParamsEchantillon, ParamsLien, ParamsLignes } from "./lignes.js";
 
 export const routesPubliques = new OpenAPIHono<EnvApp>({ defaultHook: crochetValidation });
-
-const TAILLE_MAX_REPONSE = 4_000_000; // Vercel refuse les réponses de plus de 4,5 Mo.
 
 // Familles de limites : le plus spécifique d'abord (un seul middleware s'applique par requête).
 routesPubliques.use("/v1/datasets/:slug/download", limiteDebit("telechargement"));
@@ -135,10 +133,6 @@ routesPubliques.openapi(
 
 // ---------------------------------------------------------------- Lignes
 
-const Ligne = z.record(z.string(), z.unknown()).openapi("Ligne");
-
-const champsDemandes = (fields: string | undefined) => fields?.split(",");
-
 routesPubliques.openapi(
   createRoute({
     method: "get",
@@ -150,64 +144,16 @@ routesPubliques.openapi(
       "les autres géométries ne sont incluses qu'avec `geometry=wkt`. Pour le fichier complet, utilisez `/download`.",
     request: {
       params: ParamsSlug,
-      query: z.object({
-        file: NomFichier.optional(),
-        offset: z.coerce.number().int().min(0).default(0),
-        limit: z.coerce.number().int().min(1).max(1000).default(100),
-        fields: z
-          .string()
-          .regex(/^[\w-]+(,[\w-]+)*$/)
-          .optional()
-          .openapi({ description: "Colonnes à garder, séparées par des virgules", example: "name,wilaya_code,lat,lng" }),
-        wilaya: z.string().regex(/^\d{2}$/).optional().openapi({ description: "Filtre sur la colonne `wilaya_code`", example: "16" }),
-        q: z.string().trim().max(LONGUEUR_MAX_RECHERCHE_LIGNES).optional().openapi({
-          description: "Recherche dans toutes les colonnes (chaque mot doit apparaître ; casse et accents ignorés)",
-          example: "pharmacie oran",
-        }),
-        sort: z.string().regex(/^[^,]{1,120}$/).optional().openapi({ description: "Colonne de tri (nombres par valeur, vides à la fin)", example: "nom" }),
-        order: z.enum(["asc", "desc"]).default("asc"),
-        geometry: z.enum(["none", "wkt"]).default("none"),
-      }),
+      query: ParamsLignes,
     },
     responses: {
-      ...json(
-        z.object({
-          fichier: z.string(),
-          colonnes: z.array(z.string()),
-          data: z.array(Ligne),
-          pagination: z.object({ offset: z.number(), limit: z.number(), total: z.number(), total_fichier: z.number() }),
-          filtres: z.object({ q: z.string().nullable(), sort: z.string().nullable(), order: z.enum(["asc", "desc"]) }),
-        }),
-        "Enregistrements"
-      ),
+      ...json(PageLignes, "Enregistrements"),
       ...reponsesErreur(400, 403, 404, 413, 422, 429),
     },
   }),
   async (c) => {
     const { slug } = c.req.valid("param");
-    const { file, offset, limit, fields, wilaya, q, sort, order, geometry } = c.req.valid("query");
-    const { nom, table } = await lireTableDonnee(slug, file);
-
-    let lignes = geometry === "wkt" ? lignesAPlat(table) : lignesAPlat({ ...table, geometries: table.geometries?.map((g) => (g?.type === "Point" ? g : null)) ?? null });
-    const colonnes = champsDemandes(fields) ?? colonnesDe(lignes.slice(0, 1000));
-    const totalFichier = lignes.length;
-    if (wilaya) lignes = lignes.filter((ligne) => String(ligne.wilaya_code ?? "").padStart(2, "0") === wilaya);
-    lignes = trierLignes(filtrerLignes(lignes, q), sort, order);
-    const total = lignes.length;
-    let page = lignes.slice(offset, offset + limit);
-    const champs = champsDemandes(fields);
-    if (champs) page = page.map((ligne) => Object.fromEntries(champs.filter((champ) => champ in ligne).map((champ) => [champ, ligne[champ]])));
-
-    const corps = {
-      fichier: nom,
-      colonnes,
-      data: page,
-      pagination: { offset, limit, total, total_fichier: totalFichier },
-      filtres: { q: q || null, sort: sort ?? null, order },
-    };
-    if (Buffer.byteLength(JSON.stringify(corps)) > TAILLE_MAX_REPONSE) {
-      throw new ErreurApi(413, "response_too_large", "Réponse trop volumineuse : réduisez `limit`, choisissez des `fields` ou utilisez `/download`.");
-    }
+    const corps = await lirePage(slug, c.req.valid("query"));
     mettreEnCache(c, "donnees");
     return c.json(corps, 200);
   }
@@ -221,27 +167,16 @@ routesPubliques.openapi(
     summary: "Échantillon d'enregistrements",
     request: {
       params: ParamsSlug,
-      query: z.object({
-        file: NomFichier.optional(),
-        n: z.coerce.number().int().min(1).max(50).default(5),
-        random: z.enum(["true", "false", "1", "0"]).default("false").transform((valeur) => valeur === "true" || valeur === "1"),
-      }),
+      query: ParamsEchantillon,
     },
-    responses: { ...json(z.object({ fichier: z.string(), data: z.array(Ligne) }), "Échantillon"), ...reponsesErreur(400, 403, 404, 422, 429) },
+    responses: { ...json(Echantillon, "Échantillon"), ...reponsesErreur(400, 403, 404, 422, 429) },
   }),
   async (c) => {
     const { slug } = c.req.valid("param");
-    const { file, n, random } = c.req.valid("query");
-    const { nom, table } = await lireTableDonnee(slug, file);
-    const lignes = lignesAPlat({ ...table, geometries: table.geometries?.map((g) => (g?.type === "Point" ? g : null)) ?? null });
-    let echantillon = lignes.slice(0, n);
-    if (random) {
-      const indices = new Set<number>();
-      while (indices.size < Math.min(n, lignes.length)) indices.add(Math.floor(Math.random() * lignes.length));
-      echantillon = [...indices].map((indice) => lignes[indice]);
-    }
-    mettreEnCache(c, random ? "vivant" : "donnees");
-    return c.json({ fichier: nom, data: echantillon }, 200);
+    const options = c.req.valid("query");
+    const corps = await lireEchantillon(slug, options);
+    mettreEnCache(c, options.random ? "vivant" : "donnees");
+    return c.json(corps, 200);
   }
 );
 
@@ -339,18 +274,12 @@ routesPubliques.openapi(
       "Pour un script, préférez `/download`.",
     request: {
       params: ParamsSlug,
-      query: z.object({
-        format: z
-          .enum([...FORMATS_SORTIE, ...FORMATS_NATIFS, "package"])
-          .default("json")
-          .openapi({ description: "`package` : paquet complet (zip de tous les fichiers d'origine, README.md, LICENCE.txt, datapackage.json) ; `file` est alors ignoré" }),
-        file: NomFichier.optional(),
-      }),
+      query: ParamsLien,
     },
     responses: {
       200: {
         description: "Lien signé du fichier",
-        content: { "application/json": { schema: z.object({ url: z.url(), format: z.string(), fichier: z.string().nullable() }) } },
+        content: { "application/json": { schema: LienFichier } },
       },
       ...reponsesErreur(400, 403, 404, 413, 422, 429),
     },
@@ -377,7 +306,7 @@ routesPubliques.openapi(
         { limite: LIMITE_TELECHARGEMENTS_JOUR, fin: jour?.fin ?? null }
       );
     }
-    const url = format === "package" ? await lienPaquetComplet(slug) : await lienTelechargement(slug, format, file);
+    const lien = await creerLien(slug, { format, file });
     try {
       await compterEvenementDonnee(slug, "telechargement", { utilisateurId, fichier: format === "package" ? null : (file ?? null), format, origine: "site" });
     } catch (erreur) {
@@ -385,7 +314,7 @@ routesPubliques.openapi(
       console.error("Impossible d'enregistrer le téléchargement", c.get("requestId"), erreur);
     }
     sansCache(c);
-    return c.json({ url, format, fichier: format === "package" ? null : (file ?? null) }, 200);
+    return c.json(lien, 200);
   }
 );
 

@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { Acteur } from "../types.js";
-import { lireConfig } from "../config.js";
-import { avecIllustration, empreinteModele, estRestreinte, nomFichier, SOURCE_FICHIERS, type FichierInterne } from "./catalogue.js";
+import { avecIllustration, SOURCE_FICHIERS } from "./catalogue.js";
 import { decrireTable, lireTable, type FormatSource } from "./conversion.js";
 import { ErreurApi, introuvable } from "./erreurs.js";
 import { enParallele } from "./parallele.js";
@@ -489,54 +488,6 @@ export async function lienFichierAdmin(slug: string, nom: string, format?: strin
   );
   if (fichiers.length === 0) throw introuvable("Fichier");
   return lienSigne(fichiers[0].cle_stockage, { expiration: 600 });
-}
-
-// ---------------------------------------------------------------- Modèles 3D privés (aperçu administrateur)
-
-type FichierModele = Pick<FichierInterne, "nom" | "cle_stockage" | "taille_octets" | "sha256">;
-
-/** Clé R2 des modèles ouverts récemment : une vue demande une centaine de tuiles, pas une centaine de lectures en base. */
-const modelesOuverts = new Map<string, { cle: string; fin: number }>();
-const DUREE_MODELE_MS = 60_000;
-
-/** Fichiers `.3tz` de la version courante, quel que soit le statut de la donnée. Jamais pour une donnée non redistribuable. */
-async function fichiersModeles3D(slug: string): Promise<FichierModele[]> {
-  const donnee = await chargerDonneeAdmin(slug);
-  if (estRestreinte(donnee as { diffusion_restreinte?: unknown })) {
-    throw new ErreurApi(403, "not_redistributable", "Ces données ne sont pas redistribuées par data-dz.");
-  }
-  const { data, error } = await supabaseAdmin()
-    .from("datasets")
-    .select("versions!datasets_version_courante_fk ( fichiers ( nom, format, cle_stockage, taille_octets, sha256 ) )")
-    .eq("id", donnee.id)
-    .maybeSingle();
-  if (error) throw erreurBase(error);
-  const version = data?.versions as unknown as { fichiers?: (FichierModele & { format: string })[] | null } | null;
-  return (version?.fichiers ?? []).filter((fichier) => fichier.format === "3tz");
-}
-
-/** Modèles 3D à montrer dans l'aperçu ; le site choisit ceux qu'il sait cadrer (une vue par ville). */
-export async function listerModeles3DAdmin(slug: string) {
-  const racine = `${lireConfig().URL_API}/v1/admin/datasets/${encodeURIComponent(slug)}/3d`;
-  return (await fichiersModeles3D(slug)).map((fichier) => {
-    const id = nomFichier(fichier);
-    return { id, taille: fichier.taille_octets, url: `${racine}/${encodeURIComponent(id)}/${empreinteModele(fichier)}/tileset.json` };
-  });
-}
-
-/** Clé R2 du modèle à la version demandée ; une empreinte qui n'est plus celle de la version courante est refusée. */
-export async function cleModele3DAdmin(slug: string, nom: string, version: string): Promise<string> {
-  const identifiant = `${slug}/${nom}/${version}`;
-  const connu = modelesOuverts.get(identifiant);
-  if (connu && connu.fin > Date.now()) return connu.cle;
-  const fichier = (await fichiersModeles3D(slug)).find((candidat) => nomFichier(candidat) === nom);
-  if (!fichier) throw introuvable("Modèle 3D");
-  if (empreinteModele(fichier) !== version) {
-    throw new ErreurApi(404, "outdated_model", "Ce modèle 3D a été remplacé : rechargez l'aperçu pour obtenir sa nouvelle adresse.");
-  }
-  if (modelesOuverts.size > 50) modelesOuverts.clear();
-  modelesOuverts.set(identifiant, { cle: fichier.cle_stockage, fin: Date.now() + DUREE_MODELE_MS });
-  return fichier.cle_stockage;
 }
 
 // ---------------------------------------------------------------- Illustration
