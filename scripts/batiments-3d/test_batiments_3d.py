@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import Polygon, box
 
+import calculer
 import collecter
 import hauteurs
 import tuiles
@@ -196,6 +197,28 @@ class TestModele3D(unittest.TestCase):
         m = tuiles.repere_local(3.06, 36.75)
         np.testing.assert_allclose(m[:3, :3] @ m[:3, :3].T, np.eye(3), atol=1e-12)
         np.testing.assert_allclose(m[:3, 3], tuiles.geocentrique(np.array([3.06]), np.array([36.75]))[0])
+
+
+class TestSortie(unittest.TestCase):
+    def test_un_modele_par_ville_et_rien_d_autre(self):
+        def fausse_ville(code, cache):
+            t = gpd.GeoDataFrame({"id_batiment": [f"B{i}" for i in range(400)]}, geometry=carres((500_000, 4_070_000), 20, 20, 30), crs=32631)
+            t["area_in_meters"] = t.area.astype("float32")
+            contours = gpd.GeoDataFrame({"zone": ["principale", "satellite"], "nom": ["Alger", "Meftah"]}, geometry=[box(0, 0, 2000, 1000), box(3000, 0, 4000, 1000)], crs=32631)
+            return collecter.Agglomeration(t, contours)
+
+        def fausses_hauteurs(t, annee, cache):
+            return t.assign(hauteur_m=[None] + [10.0] * 398 + [20.0])
+
+        with tempfile.TemporaryDirectory() as dossier, mock.patch.object(calculer, "collecter", fausse_ville), mock.patch.object(calculer, "enrichir", fausses_hauteurs):
+            sortie = Path(dossier)
+            rapport = calculer.calculer(["alger", "oran"], 2023, sortie, sortie)
+            self.assertEqual(sorted(f.name for f in sortie.iterdir()), ["modele-3d-alger.3tz", "modele-3d-oran.3tz", "rapport.json"])
+            self.assertEqual((rapport["batiments"], rapport["nb_lignes"]), (800, {}))
+            self.assertEqual(rapport["villes"][0]["satellites"], ["Meftah"])
+            self.assertEqual((rapport["villes"][0]["immeubles_19m_et_plus"], rapport["villes"][0]["surface_km2"]), (1, 3.0))
+            calculer.calculer(["alger"], 2023, sortie, sortie, controle=True)
+            self.assertEqual(len(gpd.read_parquet(sortie / "controle-alger.parquet")), 400)
 
 
 if __name__ == "__main__":

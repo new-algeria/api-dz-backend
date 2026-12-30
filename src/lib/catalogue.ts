@@ -398,7 +398,7 @@ async function slugActuel(ancien: string): Promise<string | null> {
 }
 
 /** Nom logique d'un fichier : `nom` en base, sinon le nom de la clé sans extension. */
-export function nomFichier(fichier: FichierInterne): string {
+export function nomFichier(fichier: Pick<FichierInterne, "nom" | "cle_stockage">): string {
   return fichier.nom ?? fichier.cle_stockage.split("/").pop()!.replace(/\.[^.]+$/, "");
 }
 

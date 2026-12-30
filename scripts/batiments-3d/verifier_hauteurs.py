@@ -1,6 +1,7 @@
 """Contrôle des hauteurs : comparaison avec les étages connus dans OpenStreetMap (lus dans Overture Maps, sans clé).
 
-    python scripts/batiments-3d/verifier_hauteurs.py SORTIE/batiments-alger.parquet
+    python scripts/batiments-3d/calculer.py --villes alger --controle
+    python scripts/batiments-3d/verifier_hauteurs.py sortie/controle-alger.parquet
 
 À relancer à la main quand la source change, puis à reporter dans `CONTROLE` (contenu.ts). Rien n'est publié : la
 comparaison sert seulement à dire de combien les estimations se trompent. Hauteur attendue : 3 m par étage, plus 1 m.
