@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chargerFicheInterne, empreinteModele, estRestreinte, lienPaquet, nomFichier, URL_SITE, type FichierInterne } from "./catalogue.js";
+import { chargerFicheInterne, empreinteModele, estRestreinte, lienPaquet, nomFichier, URL_SITE, versFiche, type FichierInterne } from "./catalogue.js";
 import { convertir, lireTable, TYPES_CONTENU, type FormatSortie, type FormatSource, type Table } from "./conversion.js";
 import { ErreurApi, introuvable } from "./erreurs.js";
 import { ecrireObjet, infosObjet, lienSigne, lireObjet } from "./r2.js";
@@ -19,8 +19,9 @@ const FORMATS_SOURCE: FormatSource[] = ["geojson", "json", "csv"];
 export const TAILLE_MAX_CONVERSION = 60 * 1024 * 1024;
 const TYPES_NATIFS: Record<string, string> = { ...TYPES_CONTENU, xml: "application/xml", zip: "application/zip", pdf: "application/pdf", ics: "text/calendar", parquet: "application/vnd.apache.parquet", "3tz": "application/vnd.maxar.archive.3tz+zip" };
 
-async function fichiersDe(slug: string, nom?: string) {
-  const resultat = await chargerFicheInterne(slug);
+/** `prive` : donnée non publiée comprise, pour l'aperçu de l'équipe (routes `/v1/admin/datasets/…`). */
+async function fichiersDe(slug: string, nom?: string, prive = false) {
+  const resultat = await chargerFicheInterne(slug, prive);
   if (!resultat) throw introuvable("Donnée");
   const { fiche, fichiers } = resultat;
   // Données non redistribuables : ni fichier, ni ligne, ni conversion (/download, /data, /sample).
@@ -73,8 +74,8 @@ function estFormatNatif(format: FormatSortie | FormatNatif): format is FormatNat
   return (FORMATS_NATIFS as readonly string[]).includes(format);
 }
 
-export async function lienTelechargement(slug: string, format: FormatSortie | FormatNatif, nom?: string, inline = false): Promise<string> {
-  const { fiche, nom: nomCible, versions } = await fichiersDe(slug, nom);
+export async function lienTelechargement(slug: string, format: FormatSortie | FormatNatif, nom?: string, inline = false, prive = false): Promise<string> {
+  const { fiche, nom: nomCible, versions } = await fichiersDe(slug, nom, prive);
   const nomTelecharge = `${nomCible === slug ? slug : `${slug}-${nomCible}`}.${format}`;
   const options = { expiration: DUREE_LIEN, nomFichier: nomTelecharge, inline, typeContenu: TYPES_NATIFS[format] };
 
@@ -106,18 +107,47 @@ export async function lienTelechargement(slug: string, format: FormatSortie | Fo
   return lienSigne(cleExport, options);
 }
 
+// ---------------------------------------------------------------- Aperçu de l'équipe
+
+/** Durée des liens de lecture de l'aperçu : le temps de relire une fiche sans la recharger. */
+const DUREE_LIEN_APERCU = 3600;
+
+/**
+ * La fiche telle que `/v1/datasets/{slug}` la donnera une fois publiée, avec son statut. Seules les adresses de lecture
+ * changent, parce que les routes publiques refusent encore cette donnée : lien signé, et tuiles 3D par la route admin.
+ */
+export async function ficheApercu(slug: string) {
+  const resultat = await chargerFicheInterne(slug, true);
+  if (!resultat) throw introuvable("Donnée");
+  const { fiche, fichiers } = resultat;
+  const publique = versFiche(fiche, fichiers);
+  const ressources = await Promise.all(
+    publique.ressources.map(async (ressource) => ({
+      ...ressource,
+      fichiers: await Promise.all(
+        ressource.fichiers.map(async (fichier) => {
+          const { cle_stockage } = fichiers.find((candidat) => nomFichier(candidat) === ressource.nom && candidat.format === fichier.format)!;
+          const url = await lienSigne(cle_stockage, { expiration: DUREE_LIEN_APERCU, nomFichier: `${ressource.nom}.${fichier.format}`, inline: true, typeContenu: TYPES_NATIFS[fichier.format] });
+          return { ...fichier, url, ...(fichier.tileset ? { tileset: fichier.tileset.replace("/v1/datasets/", "/v1/admin/datasets/") } : {}) };
+        })
+      ),
+    }))
+  );
+  return { ...publique, statut: fiche.statut, ressources };
+}
+
 // ---------------------------------------------------------------- Modèles 3D (.3tz lu tuile par tuile)
 
 /** Clé R2 des modèles ouverts récemment : une vue demande une centaine de tuiles, pas une centaine de lectures en base. */
 const modelesOuverts = new Map<string, { cle: string; fin: number }>();
 const DUREE_MODELE_MS = 60_000;
 
-/** Fichier `.3tz` d'une donnée publiée et redistribuable, à la version demandée (empreinte de son adresse de lecture). */
-export async function cleModele3D(slug: string, nom: string, version: string): Promise<string> {
-  const identifiant = `${slug}/${nom}/${version}`;
+/** Fichier `.3tz` d'une donnée redistribuable (publiée, sauf `prive`), à la version demandée (empreinte de son adresse de lecture). */
+export async function cleModele3D(slug: string, nom: string, version: string, prive = false): Promise<string> {
+  const identifiant = `${prive ? "prive" : "public"}/${slug}/${nom}/${version}`;
   const connu = modelesOuverts.get(identifiant);
   if (connu && connu.fin > Date.now()) return connu.cle;
-  const { versions } = await fichiersDe(slug, nom);
+  const { versions } = await fichiersDe(slug, nom, prive);
   const fichier = versions.find((candidat) => candidat.format === "3tz");
   if (!fichier) throw introuvable("Modèle 3D");
   if (empreinteModele(fichier) !== version) {
@@ -135,8 +165,8 @@ export async function cleModele3D(slug: string, nom: string, version: string): P
  * README.md, LICENCE.txt et datapackage.json, dans un zip fabriqué une seule fois par version
  * (`exports/<slug>/paquet/<empreinte>/`). Jamais pour une donnée non redistribuable (403 de `fichiersDe`).
  */
-export async function lienPaquetComplet(slug: string): Promise<string> {
-  const { fiche } = await fichiersDe(slug);
+export async function lienPaquetComplet(slug: string, prive = false): Promise<string> {
+  const { fiche } = await fichiersDe(slug, undefined, prive);
   const ligne = fiche as unknown as Record<string, unknown>;
   const fichiers = ((ligne.versions as { fichiers?: FichierInterne[] | null } | null)?.fichiers ?? []).filter((fichier) => fichier.cle_stockage);
   if (fichiers.length === 0) throw introuvable("Fichier");
@@ -211,8 +241,8 @@ export async function lienPaquetComplet(slug: string): Promise<string> {
 const cacheTables = new Map<string, { table: Table; lu: number }>();
 const TAILLE_CACHE = 4;
 
-export async function lireTableDonnee(slug: string, nom?: string) {
-  const { nom: nomCible, versions } = await fichiersDe(slug, nom);
+export async function lireTableDonnee(slug: string, nom?: string, prive = false) {
+  const { nom: nomCible, versions } = await fichiersDe(slug, nom, prive);
   const source = sourcePourConversion(versions);
   if ((source.taille_octets ?? 0) > TAILLE_MAX_CONVERSION) {
     throw new ErreurApi(413, "too_large", "Fichier trop volumineux pour être lu par l'API : utilisez /download dans son format d'origine.");

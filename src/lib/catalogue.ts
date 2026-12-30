@@ -354,23 +354,26 @@ export async function listerDonnees(filtres: FiltresCatalogue) {
 // ---------------------------------------------------------------- Fiche
 
 type LigneFiche = LigneResume & {
+  /** Lu seulement pour l'équipe (`prive`). */
+  statut?: string;
   versions: (Record<string, unknown> & { fichiers: LigneFichier[] | null }) | null;
   categories: unknown;
   licences: unknown;
 };
 
-/** Fiche publiée + fichiers internes (pour les routes qui lisent R2). `null` si absente ou non publiée. */
-export async function chargerFicheInterne(slug: string): Promise<{ fiche: LigneFiche; fichiers: FichierInterne[] } | null> {
+/**
+ * Fiche publiée + fichiers internes (pour les routes qui lisent R2). `null` si absente ou non publiée.
+ * `prive` : quel que soit le statut, pour l'aperçu de l'équipe ; seulement derrière `exigerAdmin`.
+ */
+export async function chargerFicheInterne(slug: string, prive = false): Promise<{ fiche: LigneFiche; fichiers: FichierInterne[] } | null> {
   const ligne = await avecColonnesRecentes(COLONNES_FICHE, async (select) => {
-    const { data, error } = await supabasePublic()
-      .from("datasets")
-      .select(select)
-      .eq("statut", "publie")
-      .eq("slug", slug)
-      .maybeSingle();
+    const { data, error } = prive
+      ? await supabaseAdmin().from("datasets").select(`statut, ${select}`).eq("slug", slug).maybeSingle()
+      : await supabasePublic().from("datasets").select(select).eq("statut", "publie").eq("slug", slug).maybeSingle();
     return { data: data as unknown as LigneFiche | null, error };
   });
   if (!ligne) {
+    if (prive) return null;
     const nouveau = await slugActuel(slug);
     if (nouveau) throw new RedirectionDonnee(nouveau);
     return null;

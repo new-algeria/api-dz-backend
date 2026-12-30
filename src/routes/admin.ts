@@ -9,8 +9,6 @@ import {
   enregistrerIllustration,
   FORMATS_ENVOI,
   lienFichierAdmin,
-  listerModeles3DAdmin,
-  cleModele3DAdmin,
   listerDonneesAdmin,
   listerSourcesAdmin,
   modifierDonnee,
@@ -29,6 +27,7 @@ import { chargerChiffresHebdo, construireResumeHebdo, semaineEcoulee } from "../
 import { supabaseAdmin } from "../lib/supabase.js";
 import { publierProposition } from "../lib/propositions.js";
 import { ErreurApi } from "../lib/erreurs.js";
+import { cleModele3D, ficheApercu } from "../lib/fichiers.js";
 import { lireTuile } from "../lib/modele-3d.js";
 import { chargerSynchro, DECLENCHEURS, enregistrerExecution, listerSynchros, modifierSynchro, STATUTS_EXECUTION } from "../lib/synchro.js";
 import {
@@ -46,9 +45,10 @@ import {
 } from "../lib/osm-flux.js";
 import { estLectureTuile, exigerAdmin } from "../middleware/admin.js";
 import { limiteDebit } from "../middleware/limite-debit.js";
-import { NomFichier, ParamsSlug, reponsesErreur, Slug } from "../schemas.js";
+import { FicheDonnee, NomFichier, ParamsSlug, reponsesErreur, Slug } from "../schemas.js";
 import type { EnvApp } from "../types.js";
 import { crochetValidation } from "../validation.js";
+import { creerLien, Echantillon, LienFichier, lireEchantillon, lirePage, PageLignes, ParamsEchantillon, ParamsLien, ParamsLignes } from "./lignes.js";
 
 export const routesAdmin = new OpenAPIHono<EnvApp>({ defaultHook: crochetValidation });
 
@@ -364,25 +364,61 @@ routesAdmin.openapi(
   }
 );
 
-// ---------------------------------------------------------------- Aperçu 3D privé
+// ---------------------------------------------------------------- Aperçu d'une donnée non publiée
+// Mêmes chemins et mêmes réponses que `/v1/datasets/{slug}/…`, pour que l'aperçu soit la fiche publique elle-même.
 
 routesAdmin.openapi(
   createRoute({
     method: "get",
-    path: "/v1/admin/datasets/{slug}/3d",
+    path: "/v1/admin/datasets/{slug}/preview",
     tags: ["Administration"],
-    summary: "Modèles 3D privés de la version courante",
-    description: "Modèles 3TZ d'une donnée, même en brouillon. Chaque tuile demande la même session que cette liste.",
+    summary: "Fiche telle qu'elle sera publiée (tous statuts)",
+    description: "Même réponse que `/v1/datasets/{slug}`, avec le statut et des adresses de lecture privées (liens signés d'une heure, tuiles 3D par la session).",
     security: securite,
     request: { params: ParamsSlug },
-    responses: {
-      ...ok(z.object({
-        data: z.array(z.object({ id: z.string(), taille: z.number().nullable(), url: z.url() })),
-      }), "Modèles 3D"),
-      ...reponsesErreur(401, 403, 404),
-    },
+    responses: { ...ok(FicheDonnee.extend({ statut: z.enum(STATUTS) }), "Fiche"), ...reponsesErreur(401, 403, 404) },
   }),
-  async (c) => c.json({ data: await listerModeles3DAdmin(c.req.valid("param").slug) }, 200)
+  async (c) => c.json((await ficheApercu(c.req.valid("param").slug)) as never, 200)
+);
+
+routesAdmin.openapi(
+  createRoute({
+    method: "get",
+    path: "/v1/admin/datasets/{slug}/data",
+    tags: ["Administration"],
+    summary: "Lignes d'un fichier (tous statuts)",
+    security: securite,
+    request: { params: ParamsSlug, query: ParamsLignes },
+    responses: { ...ok(PageLignes, "Enregistrements"), ...reponsesErreur(400, 401, 403, 404, 413, 422) },
+  }),
+  async (c) => c.json(await lirePage(c.req.valid("param").slug, c.req.valid("query"), true), 200)
+);
+
+routesAdmin.openapi(
+  createRoute({
+    method: "get",
+    path: "/v1/admin/datasets/{slug}/sample",
+    tags: ["Administration"],
+    summary: "Échantillon d'enregistrements (tous statuts)",
+    security: securite,
+    request: { params: ParamsSlug, query: ParamsEchantillon },
+    responses: { ...ok(Echantillon, "Échantillon"), ...reponsesErreur(400, 401, 403, 404, 422) },
+  }),
+  async (c) => c.json(await lireEchantillon(c.req.valid("param").slug, c.req.valid("query"), true), 200)
+);
+
+routesAdmin.openapi(
+  createRoute({
+    method: "post",
+    path: "/v1/admin/datasets/{slug}/download-link",
+    tags: ["Administration"],
+    summary: "Lien de téléchargement (tous statuts)",
+    description: "Comme `/v1/datasets/{slug}/download-link`, sans rien compter dans les statistiques.",
+    security: securite,
+    request: { params: ParamsSlug, query: ParamsLien },
+    responses: { ...ok(LienFichier, "Lien signé"), ...reponsesErreur(400, 401, 403, 404, 413, 422) },
+  }),
+  async (c) => c.json(await creerLien(c.req.valid("param").slug, c.req.valid("query"), true), 200)
 );
 
 routesAdmin.openapi(
@@ -411,7 +447,7 @@ routesAdmin.openapi(
   async (c) => {
     const { slug, file, version, tile } = c.req.valid("param");
     const accepteGzip = /\bgzip\b/.test(c.req.header("accept-encoding") ?? "");
-    const { corps, gzip } = await lireTuile(await cleModele3DAdmin(slug, file, version), tile, accepteGzip);
+    const { corps, gzip } = await lireTuile(await cleModele3D(slug, file, version, true), tile, accepteGzip);
     c.header("Content-Type", tile.endsWith(".json") ? "application/json" : "model/gltf-binary");
     c.header("Vary", "Accept-Encoding");
     if (gzip) c.header("Content-Encoding", "gzip");
