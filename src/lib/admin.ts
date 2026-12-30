@@ -268,7 +268,7 @@ export async function renommerDonnee(ancien: string, nouveau: string, illustrati
 
 // ---------------------------------------------------------------- Fichiers et versions
 
-export const FORMATS_ENVOI = ["json", "geojson", "csv", "ics", "parquet", "3tz"] as const;
+export const FORMATS_ENVOI = ["json", "geojson", "csv", "ics", "parquet", "3tz", "glb"] as const;
 const TYPES_ENVOI: Record<(typeof FORMATS_ENVOI)[number], string> = {
   json: "application/json",
   geojson: "application/geo+json",
@@ -276,9 +276,10 @@ const TYPES_ENVOI: Record<(typeof FORMATS_ENVOI)[number], string> = {
   ics: "text/calendar",
   parquet: "application/vnd.apache.parquet",
   "3tz": "application/vnd.maxar.archive.3tz+zip",
+  glb: "model/gltf-binary",
 };
 /** Formats binaires : jamais principaux, l'aperçu et le nombre de lignes viennent toujours d'un tableau. */
-const FORMATS_SANS_TABLEAU: readonly string[] = ["parquet", "3tz"];
+const FORMATS_SANS_TABLEAU: readonly string[] = ["parquet", "3tz", "glb"];
 export const TAILLE_MAX_FICHIER = 100 * 1024 * 1024;
 /** Fichiers d'une version relus en même temps (un par un, une grosse version dépassait la durée d'une fonction Vercel). */
 const LECTURES_SIMULTANEES = 4;

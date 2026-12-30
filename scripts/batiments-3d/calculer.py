@@ -2,9 +2,9 @@
 
     python scripts/batiments-3d/calculer.py --cache CACHE --sortie SORTIE [--villes alger,oran] [--annee 2023]
 
-Écrit dans SORTIE un modèle 3D par ville (les seuls fichiers publiés) et `rapport.json`, lu par publier.ts. Une ville à
-la fois : environ quatre minutes et 4 Go de mémoire pour Alger. Avec `--controle`, garde aussi la liste des bâtiments,
-pour verifier_hauteurs.py ; elle n'est jamais publiée.
+Écrit dans SORTIE, par ville, le modèle 3D (`.3tz`) et la maquette du centre (`.glb`), seuls fichiers publiés, et
+`rapport.json`, lu par publier.ts. Une ville à la fois : environ quatre minutes et 4 Go de mémoire pour Alger. Avec
+`--controle`, garde aussi la liste des bâtiments, pour verifier_hauteurs.py ; elle n'est jamais publiée.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from pathlib import Path
 import pandas as pd
 from rasterio.errors import NotGeoreferencedWarning
 
+import maquette
 import tuiles
 from collecter import CONFIANCE_MIN, ECART_MAX_M, SATELLITE_BATIMENTS_MIN, SATELLITE_ECART_MAX_M, VILLES, collecter
 from hauteurs import SEUIL_PRESENCE, enrichir
@@ -49,11 +50,12 @@ def calculer(villes: list[str], annee: int, cache: Path, sortie: Path, controle:
         resultat = collecter(code, cache)
         batiments = enrichir(resultat.empreintes, annee, cache).rename(columns={"area_in_meters": "surface_m2"})
         modele = tuiles.construire(batiments, sortie / f"modele-3d-{code}.3tz", CREDIT)
-        octets.append(modele["octets"])
+        centre = maquette.construire(batiments, code, VILLES[code].nom, annee, sortie / f"centre-{code}.glb", CREDIT)
+        octets += [modele["octets"], centre["octets"]]
         resumes.append({
             "code": code, "ville": VILLES[code].nom, **resumer(batiments), "surface_km2": arrondi(resultat.contours.area.sum() / 1e6, 0),
             "satellites": resultat.contours.loc[resultat.contours["zone"] == "satellite", "nom"].tolist(),
-            "tuiles": modele["tuiles"],
+            "tuiles": modele["tuiles"], "centre_batiments": centre["batiments"],
         })
         if controle:
             batiments[["hauteur_m", "surface_m2", "geometry"]].to_crs(4326).to_parquet(sortie / f"controle-{code}.parquet", index=False)
@@ -65,6 +67,7 @@ def calculer(villes: list[str], annee: int, cache: Path, sortie: Path, controle:
         "annee_hauteur": annee, "seuil_confiance": CONFIANCE_MIN, "seuil_presence": SEUIL_PRESENCE, "ecart_max_m": ECART_MAX_M,
         "satellite_batiments_min": SATELLITE_BATIMENTS_MIN, "satellite_ecart_max_m": SATELLITE_ECART_MAX_M,
         "batiments": sum(v["batiments"] for v in resumes), "villes": resumes, "octets_max": max(octets),
+        "centre_cote_m": maquette.COTE_M,
         "nb_lignes": {},
     }
     (sortie / "rapport.json").write_text(json.dumps(rapport, ensure_ascii=False, indent=1), "utf-8")

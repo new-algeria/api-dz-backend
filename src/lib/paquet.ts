@@ -46,6 +46,7 @@ const TYPES_MEDIA: Record<string, string> = {
   ics: "text/calendar",
   parquet: "application/vnd.apache.parquet",
   "3tz": "application/vnd.maxar.archive.3tz+zip",
+  glb: "model/gltf-binary",
 };
 
 /** Mentions à reproduire, selon les sources de la donnée et de ses fichiers. */

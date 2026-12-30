@@ -1,7 +1,7 @@
 # Alger, Oran et Constantine en 3D
 
 Donnée `batiments-3d` : un peu plus d'un million de bâtiments avec leur hauteur estimée, en un modèle 3D par
-agglomération, affiché sur la fiche du site avec CesiumJS. Indépendante de `batiments-communes` (`scripts/batiments/`),
+agglomération, affiché sur la fiche du site avec CesiumJS, et une maquette du centre à ouvrir dans Blender ou SketchUp. Indépendante de `batiments-communes` (`scripts/batiments/`),
 qui ne garde que des totaux par commune.
 
 ## Fonctionnement
@@ -11,8 +11,9 @@ qui ne garde que des totaux par commune.
 | 1 | `collecter.py` | Empreintes Google Open Buildings v3 autour de chaque ville, périmètre de l'agglomération, commune de chaque bâtiment |
 | 2 | `hauteurs.py` | Hauteur de chaque bâtiment, lue à distance dans Open Buildings 2.5D Temporal (2023) |
 | 3 | `tuiles.py` | Modèle 3D Tiles 1.1 dans une archive `.3tz` |
-| — | `calculer.py` | Enchaîne le tout, écrit un `.3tz` par ville et `rapport.json` |
-| 4 | `contenu.ts`, `publier.ts` | Textes de la fiche, contrôles, publication par l'API |
+| 4 | `maquette.py` | Centre de la ville (4 km de côté) en `.glb` |
+| — | `calculer.py` | Enchaîne le tout, écrit un `.3tz` et un `.glb` par ville, et `rapport.json` |
+| 5 | `contenu.ts`, `publier.ts` | Textes de la fiche, contrôles, publication par l'API |
 | à la main | `calculer.py --controle`, `verifier_hauteurs.py` | Compare les hauteurs aux étages connus dans OpenStreetMap ; rien n'est publié |
 
 ```bash
@@ -42,8 +43,12 @@ Le premier passage télécharge trois tuiles d'empreintes (1,8 Go) dans `CACHE`.
   donc la couleur d'un toit est exactement celle de la légende.
 - **Une archive par ville** plutôt que des centaines de fichiers : l'API lit chaque tuile par morceau dans R2
   (`/v1/datasets/batiments-3d/3d/…`, `src/lib/modele-3d.ts`), R2 reste privé, et une version se publie d'un bloc.
-- **Seulement les modèles 3D** (choix du responsable) : ni GeoParquet, ni tableau par commune, ni contours. Chaque bâtiment porte déjà son
+- **Seulement les modèles 3D et les maquettes** (choix du responsable) : ni GeoParquet, ni tableau par commune, ni contours. Chaque bâtiment porte déjà son
   identifiant, sa hauteur et sa surface dans le modèle. La donnée n'a donc ni lignes, ni colonnes, ni aperçu.
+- **Maquette du centre (GLB).** Le `.3tz` ne s'ouvre pas dans un logiciel de modélisation. `centre-<ville>.glb` est un glTF 2.0 **sans aucune
+  extension** (ni compression, ni quantification) : 11 000 à 17 000 bâtiments, 3 à 5 Mo. En mètres, origine au centre du carré, nord exact
+  (projection centrée sur la ville, pas l'UTM). Volumes fermés, un objet par classe de hauteur. Contrôlé avec le validateur de Khronos
+  (aucune erreur) et ouvert dans Blender 5.3 en décembre 2026 ; pas essayé dans SketchUp, dont la version actuelle importe le GLB.
 - **Reproductible.** Mêmes sources, mêmes fichiers à l'octet près : une version n'est publiée que si l'empreinte SHA-256 d'un modèle change,
   ou si la version en ligne porte des fichiers en trop.
 
@@ -55,7 +60,7 @@ Le premier passage télécharge trois tuiles d'empreintes (1,8 Go) dans `CACHE`.
 
 ## Étendre à une autre ville
 
-Ajouter une ligne à `VILLES` (`collecter.py`), à `VILLES` et `ATTENDUS` (`contenu.ts`), et une vue de départ dans `VUES_VILLES` du site
+Ajouter une ligne à `VILLES` (`collecter.py`), à `CENTRES` (`maquette.py`), à `VILLES` et `ATTENDUS` (`contenu.ts`), et une vue de départ dans `VUES_VILLES` du site
 (`src/lib/batiments-3d.ts`, dépôt data-dz). Pour tout le pays : un fichier par wilaya, les limites de taille de l'API (100 Mo) étant déjà
 à moitié atteintes par Alger.
 

@@ -5,16 +5,18 @@ import { nombre, type FichierPublie } from "../commun/publication.js";
 
 export const CODE = "batiments-3d";
 export const SLUG = "batiments-3d";
-export const MIGRATION = "20270117000087";
+export const MIGRATION = "20270120000090";
 
 const VILLES = ["alger", "oran", "constantine"] as const;
 
-/** Un modèle 3D par ville, et rien d'autre : ni tableau, ni contour, ni liste de bâtiments. */
-export const FICHIERS: FichierPublie[] = VILLES.map((ville) => ({
-  nom: `modele-3d-${ville}`,
-  formats: ["3tz"],
-  ...(ville === "alger" ? { principal: "3tz" } : {}),
-}));
+/**
+ * Par ville, le modèle 3D de l'agglomération (celui de la page) et la maquette du centre pour Blender ou SketchUp ;
+ * rien d'autre : ni tableau, ni contour, ni liste de bâtiments.
+ */
+export const FICHIERS: FichierPublie[] = [
+  ...VILLES.map((ville): FichierPublie => ({ nom: `modele-3d-${ville}`, formats: ["3tz"], ...(ville === "alger" ? { principal: "3tz" } : {}) })),
+  ...VILLES.map((ville): FichierPublie => ({ nom: `centre-${ville}`, formats: ["glb"] })),
+];
 
 /** Contrôle fait une fois (verifier_hauteurs.py) sur les bâtiments d'Alger dont OpenStreetMap donne le nombre d'étages. */
 export const CONTROLE = { batiments: 8518, ecart_moyen_m: 4, date: "décembre 2026" };
@@ -31,6 +33,7 @@ export interface VilleRapport {
   surface_km2: number;
   satellites: string[];
   tuiles: number;
+  centre_batiments: number;
 }
 
 export interface RapportBatiments3D {
@@ -42,6 +45,7 @@ export interface RapportBatiments3D {
   satellite_ecart_max_m: number;
   batiments: number;
   octets_max: number;
+  centre_cote_m: number;
   villes: VilleRapport[];
   nb_lignes: Record<string, number>;
 }
@@ -54,6 +58,7 @@ export function champs(r: RapportBatiments3D) {
   const tableau = r.villes
     .map((v) => `| ${v.ville} | ${nombre(v.batiments)} | ${nombre(v.surface_km2)} km² | ${nombre(v.hauteur_mediane_m, 1)} m | ${nombre(v.immeubles_19m_et_plus)} | ${nombre(v.part_avec_hauteur_pct, 1)} % |`)
     .join("\n");
+  const centres = r.villes.map((v) => `${nombre(v.centre_batiments)} bâtiments à ${v.ville}`).join(", ");
   const readme = `## Alger, Oran et Constantine en 3D
 
 **${nombre(r.batiments)} bâtiments**, un par un : leur emprise au sol et une **estimation de leur hauteur en ${r.annee_hauteur}**. À explorer en 3D sur cette page, ou à télécharger pour un projet d'urbanisme, de jeu vidéo ou de visualisation.
@@ -63,7 +68,12 @@ export function champs(r: RapportBatiments3D) {
 ${tableau}
 
 ### Fichiers
-Un modèle 3D par ville : \`modele-3d-alger\`, \`modele-3d-oran\`, \`modele-3d-constantine\` (3D Tiles 1.1 dans une archive \`.3tz\`), ceux affichés sur cette page. Ils s'ouvrent avec CesiumJS, Cesium for Unreal ou Unity. Chaque bâtiment porte son \`id\`, sa \`hauteur\` estimée en mètres (0 si elle est inconnue) et sa \`surface\` au sol en m².
+**Pour Blender, SketchUp ou un moteur de jeu** : \`centre-alger\`, \`centre-oran\`, \`centre-constantine\` (\`.glb\`). Le centre de chaque ville, un carré de ${nombre(r.centre_cote_m / 1000)} km de côté (${centres}).
+- Unité : le mètre. L'origine est au centre du carré, le nord vers +Y dans Blender.
+- Chaque bâtiment est un volume fermé, séparé de ses voisins : on peut en isoler un, le modifier ou imprimer la maquette en 3D.
+- Les bâtiments sont rangés par hauteur, un objet et une couleur par classe. Le sol, les rues et la mer n'y sont pas.
+
+**Pour le web et les globes 3D** : \`modele-3d-alger\`, \`modele-3d-oran\`, \`modele-3d-constantine\` (3D Tiles 1.1 dans une archive \`.3tz\`), l'agglomération entière, celle affichée sur cette page. Ils s'ouvrent avec CesiumJS, Cesium for Unreal ou Unity. Chaque bâtiment porte son \`id\`, sa \`hauteur\` estimée en mètres (0 si elle est inconnue) et sa \`surface\` au sol en m².
 
 ### Méthode
 1. **Contours** : bâtiments détectés par Google Research sur des images satellite de 50 cm (*Open Buildings* v3), confiance ≥ ${nombre(r.seuil_confiance, 2)}.
@@ -103,7 +113,7 @@ Un modèle 3D par ville : \`modele-3d-alger\`, \`modele-3d-oran\`, \`modele-3d-c
     licence_details:
       "Contours et hauteurs des bâtiments © Google Open Buildings v3 et 2.5D Temporal (CC BY 4.0 ou ODbL 1.0, ODbL retenue) ; noms des villes satellites © GeoAlgeria (Yasser's studio), ODbL 1.0 ; contient des données Copernicus Sentinel modifiées ; base publiée sous ODbL 1.0.",
     url_source: "https://sites.research.google/open-buildings/",
-    mots_cles: ["bâtiments", "3D", "hauteur des bâtiments", "3D Tiles", "urbanisme", "Alger", "Oran", "Constantine", "agglomération", "jumeau numérique", "Google Open Buildings"],
+    mots_cles: ["bâtiments", "3D", "hauteur des bâtiments", "3D Tiles", "GLB", "Blender", "SketchUp", "maquette", "architecture", "urbanisme", "Alger", "Oran", "Constantine", "agglomération", "jumeau numérique", "Google Open Buildings"],
     frequence_maj: "annuelle",
     infos_source: {
       nb_enregistrements: r.batiments,
@@ -119,6 +129,8 @@ export const resume = (r: RapportBatiments3D) => `${nombre(r.batiments)} bâtime
 
 /** Ordres de grandeur relevés en décembre 2026, avec une large marge : hors de là, une tuile manque ou une règle a dévié. */
 const ATTENDUS: Record<(typeof VILLES)[number], [number, number]> = { alger: [500_000, 1_100_000], oran: [110_000, 260_000], constantine: [65_000, 160_000] };
+/** Bâtiments au moins dans le carré du centre : 11 000 à 17 000 en décembre 2026. */
+const CENTRE_MIN = 5_000;
 /** Limite de l'API pour un fichier. */
 const TAILLE_MAX = 100 * 1024 * 1024;
 
@@ -130,6 +142,7 @@ export function controler(r: RapportBatiments3D) {
     if (ville.batiments < min || ville.batiments > max) throw new Error(`${ville.ville} : ${ville.batiments} bâtiments, hors de l'ordre de grandeur attendu.`);
     if (ville.part_avec_hauteur_pct < 75) throw new Error(`${ville.ville} : seulement ${ville.part_avec_hauteur_pct} % des bâtiments ont une hauteur (raster manquant ?).`);
     if (ville.hauteur_mediane_m < 4 || ville.hauteur_mediane_m > 15) throw new Error(`${ville.ville} : hauteur médiane invraisemblable (${ville.hauteur_mediane_m} m).`);
+    if (!(ville.centre_batiments >= CENTRE_MIN)) throw new Error(`${ville.ville} : ${ville.centre_batiments} bâtiments dans la maquette du centre (mauvais emplacement ?).`);
   }
   if (r.octets_max > TAILLE_MAX) throw new Error(`Un fichier dépasse 100 Mo (${Math.round(r.octets_max / 1e6)} Mo) : l'API le refuserait.`);
 }

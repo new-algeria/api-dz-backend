@@ -16,6 +16,7 @@ from shapely.geometry import Polygon, box
 import calculer
 import collecter
 import hauteurs
+import maquette
 import tuiles
 from hauteurs import statistiques_par_batiment, statistiques_pixels
 
@@ -199,10 +200,63 @@ class TestModele3D(unittest.TestCase):
         np.testing.assert_allclose(m[:3, 3], tuiles.geocentrique(np.array([3.06]), np.array([36.75]))[0])
 
 
+class TestMaquette(unittest.TestCase):
+    def lire(self, chemin):
+        glb = chemin.read_bytes()
+        self.assertEqual(struct.unpack("<4sII", glb[:12]), (b"glTF", 2, len(glb)))
+        taille = struct.unpack("<I", glb[12:16])[0]
+        scene, donnees = json.loads(glb[20:20 + taille]), glb[28 + taille:]
+
+        def tableau(numero, type_, largeur):
+            acces = scene["accessors"][numero]
+            vue = scene["bufferViews"][acces["bufferView"]]
+            return np.frombuffer(donnees, type_, acces["count"] * largeur, vue["byteOffset"]).reshape(-1, largeur)
+
+        objets = {}
+        for maillage in scene["meshes"]:
+            primitive = maillage["primitives"][0]
+            objets[maillage["name"]] = tableau(primitive["attributes"]["POSITION"], "<f4", 3), tableau(primitive["indices"], "<u4", 1).reshape(-1, 3)
+        return scene, objets
+
+    def volume_ferme(self, p, t):
+        """Volume du solide ; chaque arête doit servir une fois dans chaque sens, sinon il est troué."""
+        aretes = [tuple(a) for a in np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]).tolist()]
+        self.assertEqual(len(set(aretes)), len(aretes))
+        self.assertEqual({(b, a) for a, b in aretes}, set(aretes))
+        a, b, c = (p[t[:, i]].astype(float) for i in range(3))
+        return float((a * np.cross(b, c)).sum() / 6)
+
+    def test_solide_ferme_avec_cour(self):
+        dehors, cour = np.array([[0, 0], [30, 0], [30, 30], [0, 30]], float), np.array([[10, 10], [10, 20], [20, 20], [20, 10]], float)
+        self.assertAlmostEqual(self.volume_ferme(*maquette.solide([dehors, cour], 5)), 800 * 5)
+
+    def test_centre_en_metres_au_nord_et_range_par_hauteur(self):
+        lon, lat = maquette.CENTRES["oran"]
+        repere = f"+proj=tmerc +lat_0={lat} +lon_0={lon} +k=1 +ellps=WGS84 +units=m"
+        formes = [box(-10, 1000, 10, 1010), box(500, 0, 520, 20), box(-1999, -1999, -1990, -1990), box(2500, 0, 2510, 10)]
+        t = gpd.GeoDataFrame({"id_batiment": list("abcd"), "hauteur_m": [7.0, 40.0, np.nan, 10.0]}, geometry=formes, crs=repere).to_crs(32630)
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = Path(dossier) / "centre.glb"
+            self.assertEqual(maquette.construire(t, "oran", "Oran", 2023, chemin, "Crédit"), {"batiments": 3, "octets": chemin.stat().st_size})
+            scene, objets = self.lire(chemin)
+            premier = chemin.read_bytes()
+            maquette.construire(t.iloc[::-1], "oran", "Oran", 2023, chemin, "Crédit")
+            self.assertEqual(chemin.read_bytes(), premier)  # reproductible
+        self.assertNotIn("extensionsRequired", scene)
+        self.assertEqual(scene["asset"]["copyright"], "Crédit")
+        self.assertIn("jamais mesurées", scene["scenes"][0]["extras"]["a_savoir"])
+        # 7 m : classe « 7 à 13 m », comme la légende du site (un seuil appartient à la classe du dessus).
+        self.assertEqual(list(objets), ["Bâtiments, hauteur inconnue", "Bâtiments, 7 à 13 m", "Bâtiments, 31 m et plus"])
+        nord, triangles = objets["Bâtiments, 7 à 13 m"]
+        np.testing.assert_allclose([nord.min(0), nord.max(0)], [[-10, 0, -1010], [10, 7, -1000]], atol=0.05)
+        self.assertAlmostEqual(self.volume_ferme(nord, triangles), 20 * 10 * 7, delta=3)
+        self.assertAlmostEqual(float(objets["Bâtiments, hauteur inconnue"][0][:, 1].max()), tuiles.HAUTEUR_INCONNUE_M)
+
+
 class TestSortie(unittest.TestCase):
     def test_un_modele_par_ville_et_rien_d_autre(self):
         def fausse_ville(code, cache):
-            t = gpd.GeoDataFrame({"id_batiment": [f"B{i}" for i in range(400)]}, geometry=carres((500_000, 4_070_000), 20, 20, 30), crs=32631)
+            t = gpd.GeoDataFrame({"id_batiment": [f"B{i}" for i in range(400)]}, geometry=carres((505_000, 4_069_000), 20, 20, 30), crs=32631)
             t["area_in_meters"] = t.area.astype("float32")
             contours = gpd.GeoDataFrame({"zone": ["principale", "satellite"], "nom": ["Alger", "Meftah"]}, geometry=[box(0, 0, 2000, 1000), box(3000, 0, 4000, 1000)], crs=32631)
             return collecter.Agglomeration(t, contours)
@@ -213,9 +267,10 @@ class TestSortie(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dossier, mock.patch.object(calculer, "collecter", fausse_ville), mock.patch.object(calculer, "enrichir", fausses_hauteurs):
             sortie = Path(dossier)
             rapport = calculer.calculer(["alger", "oran"], 2023, sortie, sortie)
-            self.assertEqual(sorted(f.name for f in sortie.iterdir()), ["modele-3d-alger.3tz", "modele-3d-oran.3tz", "rapport.json"])
+            self.assertEqual(sorted(f.name for f in sortie.iterdir()), ["centre-alger.glb", "centre-oran.glb", "modele-3d-alger.3tz", "modele-3d-oran.3tz", "rapport.json"])
             self.assertEqual((rapport["batiments"], rapport["nb_lignes"]), (800, {}))
             self.assertEqual(rapport["villes"][0]["satellites"], ["Meftah"])
+            self.assertGreater(rapport["villes"][0]["centre_batiments"], 0)
             self.assertEqual((rapport["villes"][0]["immeubles_19m_et_plus"], rapport["villes"][0]["surface_km2"]), (1, 3.0))
             calculer.calculer(["alger"], 2023, sortie, sortie, controle=True)
             self.assertEqual(len(gpd.read_parquet(sortie / "controle-alger.parquet")), 400)

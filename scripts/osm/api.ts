@@ -164,7 +164,7 @@ export class ClientApi {
   }
 
   /** URL d'envoi signée puis envoi direct à R2. Renvoie la clé à citer dans la version. */
-  async envoyerFichier(slug: string, nom: string, contenu: string | Uint8Array<ArrayBuffer>, format: "geojson" | "json" | "csv" | "parquet" | "3tz" = "geojson"): Promise<string> {
+  async envoyerFichier(slug: string, nom: string, contenu: string | Uint8Array<ArrayBuffer>, format: "geojson" | "json" | "csv" | "parquet" | "3tz" | "glb" = "geojson"): Promise<string> {
     const envoi = await this.appel<{ cle: string; url: string; content_type: string }>(`/v1/admin/datasets/${slug}/uploads`, {
       method: "POST",
       body: JSON.stringify({ nom, format }),
