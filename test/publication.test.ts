@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +23,9 @@ vi.mock("../scripts/osm/api.js", () => ({
     }
     async lireFichier(_slug: string, nom: string, format: string) {
       return enLigne.get(`${nom}.${format}`) ?? null;
+    }
+    async lireDonnee() {
+      return { fichiers: [...enLigne].map(([cle, contenu]) => ({ nom: cle.split(".")[0], format: cle.split(".")[1], sha256: createHash("sha256").update(contenu).digest("hex") })) };
     }
     async envoyerFichier(_slug: string, nom: string, contenu: string, format: string) {
       enLigne.set(`${nom}.${format}`, contenu);
@@ -98,5 +102,31 @@ describe("publication commune", () => {
     await ecrire("rapport.json", { nb_lignes: { principal: 1, ministere: 5 } });
     await expect(lancer()).rejects.toThrow("ministere : 1 lignes, 5 attendues.");
     expect(versions).toHaveLength(0);
+  });
+
+  it("une donnée faite de modèles 3D : une version si l'un change, ou pour retirer les fichiers en trop", async () => {
+    const lancer3D = () =>
+      lancerPublication<{ nb_lignes: Record<string, number> }>({
+        code: "test", slug: "test", migration: "0", libelle: "le test",
+        fichiers: [{ nom: "alger", formats: ["3tz"], principal: "3tz" }, { nom: "oran", formats: ["3tz"] }],
+        champs: () => ({ titre: { fr: "Test" } }),
+        resume: () => "résumé",
+      });
+    await ecrire("rapport.json", { nb_lignes: {} });
+    await writeFile(join(dossier, "alger.3tz"), Buffer.from([1, 200, 3]));
+    await writeFile(join(dossier, "oran.3tz"), Buffer.from([4]));
+    await lancer3D();
+    expect(versions[0].fichiers).toEqual([
+      { cle: "cle/alger.3tz", nom: "alger", format: "3tz", principal: true },
+      { cle: "cle/oran.3tz", nom: "oran", format: "3tz", principal: false },
+    ]);
+    await lancer3D();
+    expect(versions).toHaveLength(1);
+    await writeFile(join(dossier, "oran.3tz"), Buffer.from([5]));
+    await lancer3D();
+    expect(versions).toHaveLength(2);
+    enLigne.set("hauteurs-communes.json", "[]");
+    await lancer3D();
+    expect(versions).toHaveLength(3);
   });
 });

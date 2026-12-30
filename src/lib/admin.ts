@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { Acteur } from "../types.js";
 import { lireConfig } from "../config.js";
-import { avecIllustration, empreinteModele, estRestreinte, SOURCE_FICHIERS } from "./catalogue.js";
+import { avecIllustration, empreinteModele, estRestreinte, nomFichier, SOURCE_FICHIERS, type FichierInterne } from "./catalogue.js";
 import { decrireTable, lireTable, type FormatSource } from "./conversion.js";
 import { ErreurApi, introuvable } from "./erreurs.js";
 import { enParallele } from "./parallele.js";
@@ -362,8 +362,10 @@ export async function publierVersion(
   if (!complement && fichiers.filter((fichier) => fichier.principal).length !== 1) {
     throw new ErreurApi(400, "invalid_files", "Exactement un fichier doit être principal.");
   }
-  if (fichiers.some((fichier) => fichier.principal && FORMATS_SANS_TABLEAU.includes(fichier.format))) {
-    throw new ErreurApi(400, "invalid_files", "Un fichier Parquet ou 3D Tiles ne peut pas être principal : choisissez un JSON, un GeoJSON ou un CSV.");
+  const sansTableau = (fichier: FichierVersion) => FORMATS_SANS_TABLEAU.includes(fichier.format);
+  // Une donnée faite seulement de modèles 3D n'a ni lignes, ni colonnes, ni aperçu. Sinon, le principal est un tableau.
+  if (!fichiers.every(sansTableau) && fichiers.some((fichier) => fichier.principal && sansTableau(fichier))) {
+    throw new ErreurApi(400, "invalid_files", "Un fichier Parquet ou 3D Tiles ne peut pas être principal à côté d'un tableau : choisissez un JSON, un GeoJSON ou un CSV.");
   }
 
   // Quelques fichiers à la fois : seuls le principal et les calendriers sont gardés en mémoire, les autres passent en flux.
@@ -382,7 +384,7 @@ export async function publierVersion(
     // on les lit en flux pour calculer leur empreinte sans matérialiser un tableau JS.
     const empreinte = createHash("sha256");
     let description: ReturnType<typeof decrireTable> | null = null;
-    if (fichier.principal || fichier.format === "ics") {
+    if ((fichier.principal && !sansTableau(fichier)) || fichier.format === "ics") {
       const octets = new Uint8Array(await reponse.arrayBuffer());
       empreinte.update(octets);
       const texte = new TextDecoder().decode(octets);
@@ -414,7 +416,7 @@ export async function publierVersion(
   });
   const principal = complement
     ? { nbLignes: versionCourante?.nb_lignes ?? 0, colonnes: versionCourante?.colonnes ?? [], apercu: versionCourante?.apercu ?? [] }
-    : analyses.find((analyse) => analyse.fichier.principal)!.description!;
+    : (analyses.find((analyse) => analyse.fichier.principal)!.description ?? { nbLignes: null, colonnes: [], apercu: [] });
 
   const numero = entree.numero ?? versionSuivante(versionCourante?.numero, complement);
   await retirerVersionsOrphelines(donnee.id, numero, (courante as { version_courante_id?: string | null } | null)?.version_courante_id);
@@ -489,31 +491,16 @@ export async function lienFichierAdmin(slug: string, nom: string, format?: strin
   return lienSigne(fichiers[0].cle_stockage, { expiration: 600 });
 }
 
+// ---------------------------------------------------------------- Modèles 3D privés (aperçu administrateur)
 
- // ---------------------------------------------------------------- Modèles 3D privés (aperçu administrateur)
+type FichierModele = Pick<FichierInterne, "nom" | "cle_stockage" | "taille_octets" | "sha256">;
 
-interface FichierModeleAdmin {
-  nom: string | null;
-  format: string;
-  cle_stockage: string;
-  taille_octets: number | null;
-  sha256?: string | null;
-}
+/** Clé R2 des modèles ouverts récemment : une vue demande une centaine de tuiles, pas une centaine de lectures en base. */
+const modelesOuverts = new Map<string, { cle: string; fin: number }>();
+const DUREE_MODELE_MS = 60_000;
 
-interface ModeleAdminOuvert {
-  cle: string;
-  fin: number;
-}
-
-const modelesAdminOuverts = new Map<string, ModeleAdminOuvert>();
-const DUREE_MODELE_ADMIN_MS = 60_000;
-const VILLES_MODELE_ADMIN = new Set(["alger", "oran", "constantine"]);
-
-const nomLogiqueModeleAdmin = (fichier: FichierModeleAdmin) =>
-  fichier.nom ?? fichier.cle_stockage.split("/").pop()!.replace(/\.[^.]+$/, "");
-
-/** Fichiers 3TZ de la version courante, réservés à une requête qui a déjà passé exigerAdmin. */
-async function fichiersModeles3DAdmin(slug: string): Promise<FichierModeleAdmin[]> {
+/** Fichiers `.3tz` de la version courante, quel que soit le statut de la donnée. Jamais pour une donnée non redistribuable. */
+async function fichiersModeles3D(slug: string): Promise<FichierModele[]> {
   const donnee = await chargerDonneeAdmin(slug);
   if (estRestreinte(donnee as { diffusion_restreinte?: unknown })) {
     throw new ErreurApi(403, "not_redistributable", "Ces données ne sont pas redistribuées par data-dz.");
@@ -524,46 +511,31 @@ async function fichiersModeles3DAdmin(slug: string): Promise<FichierModeleAdmin[
     .eq("id", donnee.id)
     .maybeSingle();
   if (error) throw erreurBase(error);
-  const versions = data?.versions as { fichiers?: FichierModeleAdmin[] | null } | null;
-  return (versions?.fichiers ?? []).filter((fichier) => fichier.format.toLowerCase() === "3tz");
+  const version = data?.versions as unknown as { fichiers?: (FichierModele & { format: string })[] | null } | null;
+  return (version?.fichiers ?? []).filter((fichier) => fichier.format === "3tz");
 }
 
-/** Liste les modèles effectivement exploitables par le visualiseur Cesium existant. */
+/** Modèles 3D à montrer dans l'aperçu ; le site choisit ceux qu'il sait cadrer (une vue par ville). */
 export async function listerModeles3DAdmin(slug: string) {
-  const fichiers = await fichiersModeles3DAdmin(slug);
-  const modeles = [];
-  for (const fichier of fichiers) {
-    const id = nomLogiqueModeleAdmin(fichier);
-    if (!id.startsWith("modele-3d-")) continue;
-    const ville = id.slice("modele-3d-".length);
-    if (!VILLES_MODELE_ADMIN.has(ville)) continue;
-    const version = empreinteModele(fichier);
-    const cleCache = slug + "/" + id + "/" + version;
-    modelesAdminOuverts.set(cleCache, { cle: fichier.cle_stockage, fin: Date.now() + DUREE_MODELE_ADMIN_MS });
-    modeles.push({
-      id,
-      ville,
-      taille: fichier.taille_octets,
-      url: lireConfig().URL_API + "/v1/admin/datasets/" + encodeURIComponent(slug) + "/3d/" + encodeURIComponent(id) + "/" + version + "/tileset.json",
-    });
-  }
-  if (modelesAdminOuverts.size > 50) modelesAdminOuverts.clear();
-  return modeles;
+  const racine = `${lireConfig().URL_API}/v1/admin/datasets/${encodeURIComponent(slug)}/3d`;
+  return (await fichiersModeles3D(slug)).map((fichier) => {
+    const id = nomFichier(fichier);
+    return { id, taille: fichier.taille_octets, url: `${racine}/${encodeURIComponent(id)}/${empreinteModele(fichier)}/tileset.json` };
+  });
 }
 
-/** Résout chaque tuile sur le fichier courant et refuse toute empreinte qui ne correspond plus. */
+/** Clé R2 du modèle à la version demandée ; une empreinte qui n'est plus celle de la version courante est refusée. */
 export async function cleModele3DAdmin(slug: string, nom: string, version: string): Promise<string> {
-  const identifiant = slug + "/" + nom + "/" + version;
-  const connu = modelesAdminOuverts.get(identifiant);
+  const identifiant = `${slug}/${nom}/${version}`;
+  const connu = modelesOuverts.get(identifiant);
   if (connu && connu.fin > Date.now()) return connu.cle;
-
-  const fichiers = await fichiersModeles3DAdmin(slug);
-  const fichier = fichiers.find((candidat) => nomLogiqueModeleAdmin(candidat) === nom);
-  if (!fichier || empreinteModele(fichier) !== version) {
+  const fichier = (await fichiersModeles3D(slug)).find((candidat) => nomFichier(candidat) === nom);
+  if (!fichier) throw introuvable("Modèle 3D");
+  if (empreinteModele(fichier) !== version) {
     throw new ErreurApi(404, "outdated_model", "Ce modèle 3D a été remplacé : rechargez l'aperçu pour obtenir sa nouvelle adresse.");
   }
-  if (modelesAdminOuverts.size > 50) modelesAdminOuverts.clear();
-  modelesAdminOuverts.set(identifiant, { cle: fichier.cle_stockage, fin: Date.now() + DUREE_MODELE_ADMIN_MS });
+  if (modelesOuverts.size > 50) modelesOuverts.clear();
+  modelesOuverts.set(identifiant, { cle: fichier.cle_stockage, fin: Date.now() + DUREE_MODELE_MS });
   return fichier.cle_stockage;
 }
 

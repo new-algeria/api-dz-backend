@@ -1,7 +1,7 @@
 // « Alger, Oran et Constantine en 3D » (Google Open Buildings) : textes de la fiche et contrôles avant publication,
 // calculés à partir du rapport de calculer.py. Testé par test/batiments-3d.test.ts.
 
-import { nombre } from "../commun/publication.js";
+import { nombre, type FichierPublie } from "../commun/publication.js";
 
 export const CODE = "batiments-3d";
 export const SLUG = "batiments-3d";
@@ -9,14 +9,12 @@ export const MIGRATION = "20270117000087";
 
 const VILLES = ["alger", "oran", "constantine"] as const;
 
-export const FICHIERS = [
-  { nom: "hauteurs-communes", formats: ["json", "csv"], principal: "json" },
-  { nom: "contours-agglomerations", formats: ["geojson"] },
-  // Empreintes des fichiers binaires : c'est leur changement qui fait publier une nouvelle version.
-  { nom: "fichiers-3d", formats: ["json", "csv"] },
-  ...VILLES.map((ville) => ({ nom: `batiments-${ville}`, formats: ["parquet"] as const })),
-  ...VILLES.map((ville) => ({ nom: `modele-3d-${ville}`, formats: ["3tz"] as const })),
-] as const;
+/** Un modèle 3D par ville, et rien d'autre : ni tableau, ni contour, ni liste de bâtiments. */
+export const FICHIERS: FichierPublie[] = VILLES.map((ville) => ({
+  nom: `modele-3d-${ville}`,
+  formats: ["3tz"],
+  ...(ville === "alger" ? { principal: "3tz" } : {}),
+}));
 
 /** Contrôle fait une fois (verifier_hauteurs.py) sur les bâtiments d'Alger dont OpenStreetMap donne le nombre d'étages. */
 export const CONTROLE = { batiments: 8518, ecart_moyen_m: 4, date: "décembre 2026" };
@@ -31,7 +29,6 @@ export interface VilleRapport {
   immeubles_19m_et_plus: number;
   emprise_km2: number;
   surface_km2: number;
-  communes: number;
   satellites: string[];
   tuiles: number;
 }
@@ -59,36 +56,32 @@ export function champs(r: RapportBatiments3D) {
     .join("\n");
   const readme = `## Alger, Oran et Constantine en 3D
 
-**${nombre(r.batiments)} bâtiments**, un par un : leur contour au sol, leur surface et une **estimation de leur hauteur en ${r.annee_hauteur}**. À explorer en 3D sur cette page, ou à télécharger pour un SIG, un projet d'urbanisme ou de data science.
+**${nombre(r.batiments)} bâtiments**, un par un : leur emprise au sol et une **estimation de leur hauteur en ${r.annee_hauteur}**. À explorer en 3D sur cette page, ou à télécharger pour un projet d'urbanisme, de jeu vidéo ou de visualisation.
 
 | Agglomération | Bâtiments | Surface | Hauteur médiane | Immeubles de 19 m et plus | Hauteur connue |
 |---|---|---|---|---|---|
 ${tableau}
 
 ### Fichiers
-- \`batiments-alger\`, \`batiments-oran\`, \`batiments-constantine\` (GeoParquet, WGS 84) : une ligne par bâtiment, avec son contour, \`id_batiment\`, son agglomération (\`ville\`), l'ensemble bâti dont il fait partie (\`ensemble\`, \`zone\` principale ou satellite), sa commune, sa surface au sol, la confiance de la détection, \`hauteur_m\` (médiane), \`hauteur_p90_m\`, \`hauteur_ecart_type_m\` et \`nb_pixels\` (nombre de pixels de 2 m utilisés). S'ouvre avec QGIS, GeoPandas ou DuckDB.
-- \`modele-3d-alger\`, \`modele-3d-oran\`, \`modele-3d-constantine\` (3D Tiles 1.1 dans une archive \`.3tz\`) : le modèle affiché sur cette page, pour CesiumJS, Cesium for Unreal ou Unity. Chaque volume porte l'\`id\` du bâtiment, le même que dans le GeoParquet.
-- \`hauteurs-communes\` (principal) : par commune de chaque agglomération, nombre de bâtiments, hauteur médiane, neuvième décile, immeubles de 19 m et plus (environ six étages), emprise au sol.
-- \`contours-agglomerations\` (GeoJSON) : le périmètre calculé.
-- \`fichiers-3d\` : taille et empreinte SHA-256 de chaque gros fichier.
+Un modèle 3D par ville : \`modele-3d-alger\`, \`modele-3d-oran\`, \`modele-3d-constantine\` (3D Tiles 1.1 dans une archive \`.3tz\`), ceux affichés sur cette page. Ils s'ouvrent avec CesiumJS, Cesium for Unreal ou Unity. Chaque bâtiment porte son \`id\`, sa \`hauteur\` estimée en mètres (0 si elle est inconnue) et sa \`surface\` au sol en m².
 
 ### Méthode
 1. **Contours** : bâtiments détectés par Google Research sur des images satellite de 50 cm (*Open Buildings* v3), confiance ≥ ${nombre(r.seuil_confiance, 2)}.
-2. **Périmètre** : la règle que l'ONS utilise pour une agglomération (*Armature urbaine 2008*), appliquée au bâti d'aujourd'hui : deux constructions séparées d'au plus ${r.ecart_max_m} m sont dans le même ensemble, sans tenir compte des limites de communes. Nous ajoutons les villes satellites d'au moins ${nombre(r.satellite_batiments_min)} bâtiments à moins de ${nombre(r.satellite_ecart_max_m / 1000, 1)} km${satellites.length ? ` (${satellites.join(" ; ")})` : ""} : ce choix est le nôtre, la colonne \`zone\` permet de les retirer.
+2. **Périmètre** : la règle que l'ONS utilise pour une agglomération (*Armature urbaine 2008*), appliquée au bâti d'aujourd'hui : deux constructions séparées d'au plus ${r.ecart_max_m} m sont dans le même ensemble, sans tenir compte des limites de communes. Nous ajoutons les villes satellites d'au moins ${nombre(r.satellite_batiments_min)} bâtiments à moins de ${nombre(r.satellite_ecart_max_m / 1000, 1)} km${satellites.length ? ` (${satellites.join(" ; ")})` : ""} : ce choix est le nôtre.
 3. **Hauteurs** : médiane, dans le contour de chaque bâtiment, des hauteurs du produit *Open Buildings 2.5D Temporal* de Google (${r.annee_hauteur}), calculées par un modèle à partir d'images Sentinel-2. Pixels de présence ≥ ${nombre(r.seuil_presence, 1)} seulement.
 4. **Modèle 3D** : le contour au sol élevé à la hauteur estimée.
 
 ### À savoir
 - Les hauteurs sont des **estimations, jamais des mesures**. Contrôle fait à Alger (${CONTROLE.date}) sur ${nombre(CONTROLE.batiments)} bâtiments dont OpenStreetMap donne le nombre d'étages : **${CONTROLE.ecart_moyen_m} m d'écart en moyenne**, un peu plus d'un étage. À ne pas utiliser pour un calcul de structure, un permis de construire ou une décision de sécurité.
 - Les tours et les monuments sont mal rendus : le modèle de Google ne dépasse pas une centaine de mètres.
-- Un bâtiment sans hauteur exploitable garde une valeur vide ; il apparaît en gris et bas dans le modèle 3D.
+- Un bâtiment sans hauteur exploitable apparaît en gris et bas.
 - Les volumes sont **simplifiés** : toits plats, façades droites, **sol plat** (ni les collines d'Alger, ni les gorges du Rhumel).
 - Une détection n'est pas un logement ; des bâtiments accolés peuvent être comptés ensemble, une construction récente peut manquer.
 - Le périmètre est **calculé, pas officiel**. Il n'est pas celui des cartes de l'ONS de 2008, ni une limite administrative.
 
 ### Sources et licences
 - Sirko, W. et al. (2021), *Continental-scale building detection from high resolution satellite imagery*, et (2023) *High-resolution building and road detection from Sentinel-2* : Google Open Buildings v3 et 2.5D Temporal, https://sites.research.google/open-buildings/, sous CC BY 4.0 ou ODbL 1.0 au choix (ODbL retenue ici).
-- Communes : GeoAlgeria par Yasser's studio, ODbL 1.0, https://geoalgeria.com
+- Noms des villes satellites : communes de GeoAlgeria par Yasser's studio, ODbL 1.0, https://geoalgeria.com
 - Contient des données Copernicus Sentinel modifiées.
 - Base publiée sous ODbL 1.0 : citez « Google Open Buildings, GeoAlgeria, calcul data-dz ».
 `;
@@ -99,18 +92,18 @@ ${tableau}
       ar: "الجزائر العاصمة ووهران وقسنطينة بالأبعاد الثلاثية",
     },
     description: {
-      fr: `${nombre(r.batiments)} bâtiments à explorer en 3D : contour, surface et hauteur estimée de chaque bâtiment de trois grandes agglomérations. Hauteurs estimées par satellite en ${r.annee_hauteur} (Google Open Buildings).`,
-      en: `${number(r.batiments)} buildings to explore in 3D: footprint, area and estimated height of every building in three large Algerian urban areas. Heights estimated from satellite in ${r.annee_hauteur} (Google Open Buildings).`,
-      ar: `${r.batiments} مبنى للاستكشاف بالأبعاد الثلاثية: المخطط والمساحة والارتفاع المقدّر لكل مبنى في ثلاثة تجمعات حضرية كبرى. ارتفاعات مقدّرة بالأقمار الصناعية سنة ${r.annee_hauteur} (Google Open Buildings).`,
+      fr: `${nombre(r.batiments)} bâtiments à explorer en 3D : trois grandes agglomérations, avec la hauteur estimée de chaque bâtiment. Hauteurs estimées par satellite en ${r.annee_hauteur} (Google Open Buildings).`,
+      en: `${number(r.batiments)} buildings to explore in 3D: three large Algerian urban areas, with the estimated height of every building. Heights estimated from satellite in ${r.annee_hauteur} (Google Open Buildings).`,
+      ar: `${r.batiments} مبنى للاستكشاف بالأبعاد الثلاثية: ثلاثة تجمعات حضرية كبرى، مع الارتفاع المقدّر لكل مبنى. ارتفاعات مقدّرة بالأقمار الصناعية سنة ${r.annee_hauteur} (Google Open Buildings).`,
     },
     readme,
     categorie_slug: "administratif",
     source_slug: "google-open-buildings",
     licence_code: "ODbL-1.0",
     licence_details:
-      "Contours et hauteurs des bâtiments © Google Open Buildings v3 et 2.5D Temporal (CC BY 4.0 ou ODbL 1.0, ODbL retenue) ; communes © GeoAlgeria (Yasser's studio), ODbL 1.0 ; contient des données Copernicus Sentinel modifiées ; base publiée sous ODbL 1.0.",
+      "Contours et hauteurs des bâtiments © Google Open Buildings v3 et 2.5D Temporal (CC BY 4.0 ou ODbL 1.0, ODbL retenue) ; noms des villes satellites © GeoAlgeria (Yasser's studio), ODbL 1.0 ; contient des données Copernicus Sentinel modifiées ; base publiée sous ODbL 1.0.",
     url_source: "https://sites.research.google/open-buildings/",
-    mots_cles: ["bâtiments", "3D", "hauteur des bâtiments", "3D Tiles", "GeoParquet", "urbanisme", "Alger", "Oran", "Constantine", "agglomération", "jumeau numérique", "Google Open Buildings"],
+    mots_cles: ["bâtiments", "3D", "hauteur des bâtiments", "3D Tiles", "urbanisme", "Alger", "Oran", "Constantine", "agglomération", "jumeau numérique", "Google Open Buildings"],
     frequence_maj: "annuelle",
     infos_source: {
       nb_enregistrements: r.batiments,

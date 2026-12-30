@@ -3,19 +3,20 @@ import { champs, controler, FICHIERS, resume, type RapportBatiments3D } from "..
 
 const ville = (code: string, nom: string, batiments: number, satellites: string[] = []) => ({
   code, ville: nom, batiments, satellites, part_avec_hauteur_pct: 88.3, hauteur_mediane_m: 7.6, hauteur_p90_m: 14, immeubles_19m_et_plus: 1234,
-  emprise_km2: 100, surface_km2: 1089, communes: 60, tuiles: 1402,
+  emprise_km2: 100, surface_km2: 1089, tuiles: 1402,
 });
 const rapport: RapportBatiments3D = {
   annee_hauteur: 2023, seuil_confiance: 0.75, seuil_presence: 0.5, ecart_max_m: 200, satellite_batiments_min: 10_000, satellite_ecart_max_m: 1500,
   batiments: 1_016_000, octets_max: 60_000_000,
   villes: [ville("alger", "Alger", 752_233, ["Meftah", "Boufarik"]), ville("oran", "Oran", 168_000), ville("constantine", "Constantine", 95_101, ["El Khroub", "Ali Mendjeli"])],
-  nb_lignes: { "hauteurs-communes": 90, "contours-agglomerations": 7, "fichiers-3d": 6 },
+  nb_lignes: {},
 };
 
 describe("bâtiments en 3D", () => {
-  it("a un seul fichier principal, un tableau, et les trois modèles", () => {
-    expect(FICHIERS.filter((f) => "principal" in f).map((f) => f.nom)).toEqual(["hauteurs-communes"]);
-    expect(FICHIERS.filter((f) => (f.formats as readonly string[]).includes("3tz")).map((f) => f.nom)).toEqual(["modele-3d-alger", "modele-3d-oran", "modele-3d-constantine"]);
+  it("ne publie que les trois modèles 3D", () => {
+    expect(FICHIERS.flatMap((f) => f.formats.map((format) => `${f.nom}.${format}`))).toEqual(["modele-3d-alger.3tz", "modele-3d-oran.3tz", "modele-3d-constantine.3tz"]);
+    expect(FICHIERS.filter((f) => f.principal).map((f) => f.nom)).toEqual(["modele-3d-alger"]);
+    expect(champs(rapport).readme).not.toMatch(/GeoParquet|hauteurs-communes|contours-agglomerations|fichiers-3d/);
   });
 
   it("dit que les hauteurs sont estimées et que le périmètre n'est pas officiel", () => {

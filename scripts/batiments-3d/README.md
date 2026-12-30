@@ -1,6 +1,6 @@
 # Alger, Oran et Constantine en 3D
 
-Donnée `batiments-3d` : un peu plus d'un million de bâtiments, un par un, avec leur contour, leur hauteur estimée et un modèle 3D par
+Donnée `batiments-3d` : un peu plus d'un million de bâtiments avec leur hauteur estimée, en un modèle 3D par
 agglomération, affiché sur la fiche du site avec CesiumJS. Indépendante de `batiments-communes` (`scripts/batiments/`),
 qui ne garde que des totaux par commune.
 
@@ -11,9 +11,9 @@ qui ne garde que des totaux par commune.
 | 1 | `collecter.py` | Empreintes Google Open Buildings v3 autour de chaque ville, périmètre de l'agglomération, commune de chaque bâtiment |
 | 2 | `hauteurs.py` | Hauteur de chaque bâtiment, lue à distance dans Open Buildings 2.5D Temporal (2023) |
 | 3 | `tuiles.py` | Modèle 3D Tiles 1.1 dans une archive `.3tz` |
-| — | `calculer.py` | Enchaîne le tout, écrit GeoParquet, tableau par commune, contours et `rapport.json` |
+| — | `calculer.py` | Enchaîne le tout, écrit un `.3tz` par ville et `rapport.json` |
 | 4 | `contenu.ts`, `publier.ts` | Textes de la fiche, contrôles, publication par l'API |
-| à la main | `verifier_hauteurs.py` | Compare les hauteurs aux étages connus dans OpenStreetMap |
+| à la main | `calculer.py --controle`, `verifier_hauteurs.py` | Compare les hauteurs aux étages connus dans OpenStreetMap ; rien n'est publié |
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -42,7 +42,10 @@ Le premier passage télécharge trois tuiles d'empreintes (1,8 Go) dans `CACHE`.
   donc la couleur d'un toit est exactement celle de la légende.
 - **Une archive par ville** plutôt que des centaines de fichiers : l'API lit chaque tuile par morceau dans R2
   (`/v1/datasets/batiments-3d/3d/…`, `src/lib/modele-3d.ts`), R2 reste privé, et une version se publie d'un bloc.
-- **Reproductible.** Mêmes sources, mêmes fichiers à l'octet près ; `fichiers-3d` porte leurs empreintes et déclenche une version quand l'une change.
+- **Seulement les modèles 3D** (choix du responsable) : ni GeoParquet, ni tableau par commune, ni contours. Chaque bâtiment porte déjà son
+  identifiant, sa hauteur et sa surface dans le modèle. La donnée n'a donc ni lignes, ni colonnes, ni aperçu.
+- **Reproductible.** Mêmes sources, mêmes fichiers à l'octet près : une version n'est publiée que si l'empreinte SHA-256 d'un modèle change,
+  ou si la version en ligne porte des fichiers en trop.
 
 ## Limites, à toujours rappeler
 

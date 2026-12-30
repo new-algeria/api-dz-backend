@@ -44,7 +44,7 @@ import {
   modifierFlux,
   supprimerFlux,
 } from "../lib/osm-flux.js";
-import { exigerAdmin } from "../middleware/admin.js";
+import { estLectureTuile, exigerAdmin } from "../middleware/admin.js";
 import { limiteDebit } from "../middleware/limite-debit.js";
 import { NomFichier, ParamsSlug, reponsesErreur, Slug } from "../schemas.js";
 import type { EnvApp } from "../types.js";
@@ -59,9 +59,11 @@ routesAdmin.openAPIRegistry.registerComponent("securitySchemes", "jeton", {
     "Session Supabase d'un administrateur (ou d'un membre dont le rôle porte la permission : `synchro.gerer` pour `/v1/admin/sync`, sinon `donnees.gerer`), ou clé des scripts de synchronisation.",
 });
 
+const limiteAdmin = limiteDebit("admin");
+const limiteTuiles = limiteDebit("tuiles");
 routesAdmin.use(
   "/v1/admin/*",
-  async (c, next) => limiteDebit(c.req.path.includes("/3d") ? "tuiles" : "admin")(c, next),
+  (c, next) => (estLectureTuile(c.req.path) ? limiteTuiles : limiteAdmin)(c, next),
   exigerAdmin,
   async (c, next) => {
     sansCache(c);
@@ -335,7 +337,7 @@ routesAdmin.openapi(
       },
     },
     responses: {
-      ...cree(z.object({ numero: z.string(), nb_lignes: z.number(), colonnes: z.array(z.unknown()), fichiers: z.number() }), "Version publiée"),
+      ...cree(z.object({ numero: z.string(), nb_lignes: z.number().nullable(), colonnes: z.array(z.unknown()), fichiers: z.number() }), "Version publiée"),
       ...reponsesErreur(400, 401, 403, 404, 413, 422),
     },
   }),
@@ -370,12 +372,12 @@ routesAdmin.openapi(
     path: "/v1/admin/datasets/{slug}/3d",
     tags: ["Administration"],
     summary: "Modèles 3D privés de la version courante",
-    description: "Liste les modèles 3TZ de l'aperçu administrateur. Les URL de tuiles restent protégées par la session.",
+    description: "Modèles 3TZ d'une donnée, même en brouillon. Chaque tuile demande la même session que cette liste.",
     security: securite,
     request: { params: ParamsSlug },
     responses: {
       ...ok(z.object({
-        data: z.array(z.object({ id: z.string(), ville: z.string(), taille: z.number().nullable(), url: z.url() })),
+        data: z.array(z.object({ id: z.string(), taille: z.number().nullable(), url: z.url() })),
       }), "Modèles 3D"),
       ...reponsesErreur(401, 403, 404),
     },
@@ -799,7 +801,7 @@ routesAdmin.openapi(
         z.object({
           slug: z.string(),
           creee: z.boolean(),
-          version: z.object({ numero: z.string(), nb_lignes: z.number(), colonnes: z.array(z.unknown()), fichiers: z.number() }),
+          version: z.object({ numero: z.string(), nb_lignes: z.number().nullable(), colonnes: z.array(z.unknown()), fichiers: z.number() }),
           fichiers_ignores: z.array(z.string()),
         }),
         "Proposition en ligne"

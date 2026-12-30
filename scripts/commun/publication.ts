@@ -7,13 +7,13 @@
 //   publier.ts --essai --sortie DOSSIER
 //   publier.ts --sortie DOSSIER
 
+import { createHash } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ClientApi, ErreurAppel } from "../osm/api.js";
 
 export type FormatFichier = "json" | "csv" | "geojson" | "parquet" | "3tz";
-/** Envoyés tels quels et jamais relus : un robot qui en publie liste leurs empreintes dans un petit fichier JSON, dont le
- * changement suffit à publier une version. */
+/** Envoyés tels quels et jamais relus : c'est leur empreinte SHA-256 qui est comparée à celle de la version en ligne. */
 const BINAIRES: readonly FormatFichier[] = ["parquet", "3tz"];
 
 export interface FichierPublie {
@@ -120,12 +120,24 @@ export async function lancerPublication<R extends { nb_lignes: Record<string, nu
   console.log(creee ? "Donnée créée en brouillon." : "Donnée existante mise à jour (statut inchangé).");
   const normaliser = (texte: string, format: FormatFichier) => (format === "csv" ? texte.replace(/\r\n/g, "\n").trim() : JSON.stringify(JSON.parse(texte)));
 
+  /** Vrai si un fichier binaire est nouveau ou a changé, ou si une donnée faite seulement de binaires a des fichiers en trop. */
+  const binairesChanges = async (fichiers: readonly FichierPublie[]) => {
+    const binaires = fichiers.flatMap((f) => f.formats.filter((format) => BINAIRES.includes(format)).map((format) => `${f.nom}.${format}`));
+    if (binaires.length === 0) return false;
+    const enLigne = new Map(((await api.lireDonnee(slug))?.fichiers ?? []).map((f) => [`${f.nom}.${f.format}`, f.sha256]));
+    const seuls = fichiers.every((f) => f.formats.every((format) => BINAIRES.includes(format)));
+    if (seuls && enLigne.size !== binaires.length) return true;
+    const empreintes = await Promise.all(binaires.map(async (nom) => createHash("sha256").update(await readFile(join(sortie, nom))).digest("hex")));
+    return binaires.some((nom, i) => enLigne.get(nom) !== empreintes[i]);
+  };
+
   /** Publie une version si l'un des fichiers a changé ; `null` si tout est identique à la version en ligne. */
   const publierSiChange = async (fichiers: readonly FichierPublie[], corps: Record<string, unknown>) => {
     const comparables = fichiers.filter((f) => !BINAIRES.includes(f.formats[0])).map((f) => ({ nom: f.nom, format: f.formats[0] }));
     const actuels = creee ? comparables.map(() => null) : await Promise.all(comparables.map((f) => api.lireFichier(slug, f.nom, f.format)));
     const cibles = await Promise.all(comparables.map((f) => lire(f.nom, f.format)));
-    if (comparables.every((f, i) => actuels[i] !== null && normaliser(actuels[i], f.format) === normaliser(cibles[i], f.format))) return null;
+    const identiques = comparables.every((f, i) => actuels[i] !== null && normaliser(actuels[i], f.format) === normaliser(cibles[i], f.format));
+    if (identiques && !(await binairesChanges(fichiers))) return null;
     const envois = await Promise.all(
       fichiers.flatMap((fichier) =>
         fichier.formats.map(async (format) => ({
@@ -137,7 +149,7 @@ export async function lancerPublication<R extends { nb_lignes: Record<string, nu
       )
     );
     const version = await api.publierVersion(slug, { ...corps, fichiers: envois });
-    console.log(`Version ${version.numero} publiée (${version.nb_lignes} lignes principales).`);
+    console.log(`Version ${version.numero} publiée (${version.nb_lignes ?? 0} lignes principales).`);
     return version.numero;
   };
 

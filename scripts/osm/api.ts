@@ -175,7 +175,7 @@ export class ClientApi {
   }
 
   publierVersion(slug: string, corps: Record<string, unknown>) {
-    return this.appel<{ numero: string; nb_lignes: number }>(`/v1/admin/datasets/${slug}/versions`, { method: "POST", body: JSON.stringify(corps) });
+    return this.appel<{ numero: string; nb_lignes: number | null }>(`/v1/admin/datasets/${slug}/versions`, { method: "POST", body: JSON.stringify(corps) });
   }
 
   /** Flux réglés dans l'administration (`osm_flux`). */
