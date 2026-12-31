@@ -12,7 +12,7 @@ beforeAll(() => {
   });
 });
 
-const { essaiAReprendre, publierProposition } = await import("../src/lib/propositions.js");
+const { essaiAReprendre, publierProposition, terminerProposition } = await import("../src/lib/propositions.js");
 const { enParallele } = await import("../src/lib/parallele.js");
 
 const ID = "7b0c1d9e-1111-4c2a-9f00-000000000001";
@@ -113,6 +113,33 @@ describe("reprise d'une mise en ligne interrompue", () => {
     const repris = simuler({ essais: [essai("darija")], echec: "2-commentaires.csv" });
     await expect(publierProposition(ID, acteur)).rejects.toThrow("Fichier illisible");
     expect(repris.de("DELETE", "/rest/v1/datasets")).toHaveLength(0);
+  });
+});
+
+describe("mise en ligne programmée", () => {
+  const prevue = "2030-01-05T09:10:00+01:00";
+  const modifications = (appels: { corps: string }[]) => appels.map((appel) => JSON.parse(appel.corps) as Record<string, unknown>);
+
+  it("prépare la donnée sans la publier ni prévenir l'auteur", async () => {
+    const { de } = simuler();
+    expect(await publierProposition(ID, acteur, { publication_prevue: prevue, mise_en_avant: false })).toMatchObject({ publication_prevue: prevue });
+    const corps = modifications(de("PATCH", "/rest/v1/datasets"));
+    expect(corps.some((ligne) => ligne.publication_prevue === prevue && ligne.mise_en_avant === false)).toBe(true);
+    expect(corps.some((ligne) => ligne.statut === "publie")).toBe(false);
+    expect(de("POST", "/rpc/marquer_soumission_publiee")).toHaveLength(0);
+  });
+
+  it("publiée tout de suite, avec ou sans le badge « Nouveau »", async () => {
+    const { de } = simuler();
+    expect((await publierProposition(ID, acteur, { mise_en_avant: false })).publication_prevue).toBeNull();
+    expect(modifications(de("PATCH", "/rest/v1/datasets")).some((ligne) => ligne.statut === "publie" && ligne.mise_en_avant === false)).toBe(true);
+  });
+
+  it("publiée à la main avant l'heure : la proposition suit, une donnée sans proposition ne fait rien", async () => {
+    const { de } = simuler();
+    await terminerProposition({ id: "d1", infos_source: { soumission_id: ID } });
+    await terminerProposition({ id: "d2", infos_source: null });
+    expect(de("POST", "/rpc/marquer_soumission_publiee").map((appel) => JSON.parse(appel.corps))).toEqual([{ soumission_id: ID, dataset_id: "d1" }]);
   });
 });
 

@@ -200,7 +200,23 @@ async function versionCouranteDe(slug: string): Promise<Awaited<ReturnType<typeo
   return { numero: version.numero, nb_lignes: version.nb_lignes, colonnes: version.colonnes ?? [], fichiers: version.fichiers.length };
 }
 
-export async function publierProposition(id: string, acteur: Acteur, options: { slug?: string; source_slug?: string } = {}) {
+export interface OptionsMiseEnLigne {
+  slug?: string;
+  source_slug?: string;
+  mise_en_avant?: boolean;
+  /** Nouvelle donnée seulement : tout est préparé, puis la base publie et prévient l'auteur à cette date. */
+  publication_prevue?: string;
+}
+
+/** Donnée née d'une proposition et publiée depuis la gestion des données : la proposition suit (sans effet si elle l'est déjà). */
+export async function terminerProposition(donnee: Record<string, unknown> & { id: string }) {
+  const soumissionId = (donnee.infos_source as { soumission_id?: unknown } | null)?.soumission_id;
+  if (typeof soumissionId !== "string") return;
+  const { error } = await supabaseAdmin().rpc("marquer_soumission_publiee", { soumission_id: soumissionId, dataset_id: donnee.id });
+  if (error && error.code !== "22023") console.error("propositions: proposition non terminée", error.code, error.message);
+}
+
+export async function publierProposition(id: string, acteur: Acteur, options: OptionsMiseEnLigne = {}) {
   if (acteur.type !== "admin") throw new ErreurApi(403, "forbidden", "Réservé aux administrateurs.");
   const soumission = await chargerProposition(id);
   if (soumission.statut !== "acceptee") {
@@ -212,6 +228,7 @@ export async function publierProposition(id: string, acteur: Acteur, options: { 
   /** Créée par cet appel : la seule qu'on retire en cas d'échec (un essai précédent a pu être complété à la main). */
   let nouvelle = false;
   let versionPrete = false;
+  let dejaPubliee = false;
   if (soumission.type === "mise_a_jour") {
     const { data: cible, error } = await supabaseAdmin()
       .from("datasets")
@@ -230,6 +247,7 @@ export async function publierProposition(id: string, acteur: Acteur, options: { 
     if (essai) {
       slug = essai.slug;
       versionPrete = essai.version_courante_id !== null;
+      dejaPubliee = essai.statut === "publie";
       if (options.source_slug) await modifierDonnee(slug, { source_slug: options.source_slug });
     } else {
       slug = options.slug ?? (await slugLibre("datasets", slugDepuisTitre(soumission.titre.fr || soumission.titre.en || "")));
@@ -250,11 +268,16 @@ export async function publierProposition(id: string, acteur: Acteur, options: { 
       ignores = copie.ignores;
       version = await publierVersion(slug, { fichiers: copie.fichiers }, acteur);
     }
-    if (creee) await modifierDonnee(slug, { statut: "publie" });
+    const { mise_en_avant, publication_prevue } = options;
+    if (creee && publication_prevue && !dejaPubliee) {
+      await modifierDonnee(slug, { mise_en_avant, publication_prevue });
+      return { slug, creee, version, fichiers_ignores: ignores, publication_prevue };
+    }
+    if (creee) await modifierDonnee(slug, { statut: "publie", mise_en_avant });
     const donnee = await chargerDonneeAdmin(slug);
     const { error } = await supabaseAdmin().rpc("marquer_soumission_publiee", { soumission_id: soumission.id, dataset_id: donnee.id });
     if (error) throw erreurBase(error);
-    return { slug, creee, version, fichiers_ignores: ignores };
+    return { slug, creee, version, fichiers_ignores: ignores, publication_prevue: null };
   } catch (erreur) {
     // Une nouvelle donnée à moitié créée est retirée (avec ses fichiers R2) : on peut relancer proprement.
     if (nouvelle) await supprimerDonnee(slug, true).catch((e) => console.error("propositions: nettoyage impossible", slug, e));

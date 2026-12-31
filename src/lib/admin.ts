@@ -27,7 +27,8 @@ export function erreurBase(erreur: PostgrestError): ErreurApi {
   }
   // Sans ce log, une erreur de schéma (ex. 42703 : colonne absente, migration non appliquée) serait invisible.
   console.error("supabase:", erreur.code, erreur.message);
-  if (erreur.code === "42703") {
+  // PGRST204 : même problème, vu par PostgREST pendant une écriture.
+  if (erreur.code === "42703" || erreur.code === "PGRST204") {
     return new ErreurApi(503, "schema_outdated", "La base n'est pas à jour : une migration Supabase reste à appliquer.");
   }
   return new ErreurApi(502, "database_error", "Erreur de la base de données.");
@@ -88,6 +89,10 @@ export interface ChampsDonnee {
   frequence_maj?: string | null;
   infos_source?: Record<string, unknown> | null;
   statut?: Statut;
+  /** Badge « Nouveau », accueil et tête du catalogue après la publication (vrai par défaut). */
+  mise_en_avant?: boolean;
+  /** Date à laquelle la base publie la donnée toute seule (`publier_donnees_programmees()`), `null` pour annuler. */
+  publication_prevue?: string | null;
 }
 
 async function versLigne(champs: ChampsDonnee) {
