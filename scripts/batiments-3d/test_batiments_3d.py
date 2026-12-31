@@ -15,6 +15,7 @@ from shapely.geometry import Polygon, box
 
 import calculer
 import collecter
+import formats
 import hauteurs
 import maquette
 import tuiles
@@ -68,14 +69,16 @@ class TestIdentifiants(unittest.TestCase):
 
 
 class TestTuilesSource(unittest.TestCase):
-    def test_cellules_s2_des_trois_villes(self):
-        attendus = {"alger": "129", "oran": "0d7", "constantine": "12f"}
+    def test_cellules_s2_de_chaque_ville(self):
+        attendus = {"alger": "129", "oran": "0d7", "constantine": "12f", "bejaia": "129"}
+        self.assertEqual(set(attendus), set(collecter.VILLES))
+        self.assertEqual(set(attendus), set(maquette.CENTRES))
         for code, jeton in attendus.items():
             v = collecter.VILLES[code]
             self.assertIn(jeton, collecter.jetons_s2(v.lon - 0.1, v.lat - 0.1, v.lon + 0.1, v.lat + 0.1, 4))
 
     def test_fuseau_utm(self):
-        self.assertEqual([collecter.VILLES[c].epsg for c in ("alger", "oran", "constantine")], [32631, 32630, 32632])
+        self.assertEqual([collecter.VILLES[c].epsg for c in ("alger", "oran", "constantine", "bejaia")], [32631, 32630, 32632, 32631])
 
     def test_manifeste(self):
         source = {"uris": ["8fc_2023/t.tif"], "affineTransform": {"scaleX": 0.5, "scaleY": -0.5, "translateX": 1000, "translateY": 5000}, "dimensions": {"width": 200, "height": 400}}
@@ -237,7 +240,8 @@ class TestMaquette(unittest.TestCase):
         t = gpd.GeoDataFrame({"id_batiment": list("abcd"), "hauteur_m": [7.0, 40.0, np.nan, 10.0]}, geometry=formes, crs=repere).to_crs(32630)
         with tempfile.TemporaryDirectory() as dossier:
             chemin = Path(dossier) / "centre.glb"
-            self.assertEqual(maquette.construire(t, "oran", "Oran", 2023, chemin, "Crédit"), {"batiments": 3, "octets": chemin.stat().st_size})
+            self.assertEqual(maquette.construire(t, "oran", "Oran", 2023, chemin, "Crédit"), {"batiments": 3, "octets": max(chemin.with_suffix(s).stat().st_size for s in (".glb", ".obj", ".stl"))})
+            obj, stl = chemin.with_suffix(".obj").read_text("ascii"), chemin.with_suffix(".stl").read_bytes()
             scene, objets = self.lire(chemin)
             premier = chemin.read_bytes()
             maquette.construire(t.iloc[::-1], "oran", "Oran", 2023, chemin, "Crédit")
@@ -251,6 +255,39 @@ class TestMaquette(unittest.TestCase):
         np.testing.assert_allclose([nord.min(0), nord.max(0)], [[-10, 0, -1010], [10, 7, -1000]], atol=0.05)
         self.assertAlmostEqual(self.volume_ferme(nord, triangles), 20 * 10 * 7, delta=3)
         self.assertAlmostEqual(float(objets["Bâtiments, hauteur inconnue"][0][:, 1].max()), tuiles.HAUTEUR_INCONNUE_M)
+
+        # OBJ : mêmes objets, mêmes points et mêmes triangles que le GLB, avec la couleur de chaque classe.
+        lignes = [ligne.split() for ligne in obj.splitlines()]
+        self.assertEqual([m[1] for m in lignes if m[0] == "o"], ["Batiments_hauteur_inconnue", "Batiments_7_a_13_m", "Batiments_31_m_et_plus"])
+        points = np.array([m[1:] for m in lignes if m[0] == "v"], float)
+        faces = np.array([m[1:] for m in lignes if m[0] == "f"], int) - 1
+        np.testing.assert_allclose(points[:, :3], np.concatenate([p for p, _ in objets.values()]), atol=0.006)
+        self.assertEqual(len(np.unique(points[:, 3:], axis=0)), 3)
+        self.assertAlmostEqual(self.volume_ferme(points[:, :3], faces), sum(self.volume_ferme(*o) for o in objets.values()), delta=60)
+
+        # STL : des millimètres à l'échelle, posé sur 0, la plaque sous tous les bâtiments.
+        faces, nombre = self.lire_stl(stl)
+        self.assertEqual(nombre, sum(len(o[1]) for o in objets.values()) + 12)
+        dimensions = faces.reshape(-1, 3).max(0) - faces.reshape(-1, 3).min(0)
+        np.testing.assert_allclose(dimensions, [2519 / 20, 3009 / 20, formats.SOCLE_MM + 40 / 20], atol=0.05)
+        self.assertEqual(faces[:, :, 2].min(), 0)
+        self.assertGreater(self.volume(faces), 0)
+
+    def lire_stl(self, stl):
+        self.assertFalse(stl.startswith(b"solid"))
+        nombre = int(np.frombuffer(stl, "<u4", 1, 80)[0])
+        self.assertEqual(len(stl), 84 + 50 * nombre)
+        return np.frombuffer(stl, np.dtype([("n", "<f4", 3), ("p", "<f4", (3, 3)), ("a", "<u2")]), offset=84)["p"].astype(float), nombre
+
+    def volume(self, faces):
+        return float((faces[:, 0] * np.cross(faces[:, 1], faces[:, 2])).sum() / 6)
+
+    def test_plaque_du_stl_fermee_et_sans_plaque_quand_le_relief_suffit(self):
+        self.assertAlmostEqual(self.volume_ferme(*formats._pave(np.zeros(3), np.array([4.0, 3.0, 2.0]))), 24)
+        p, t = maquette.solide([np.array([[0, 0], [30, 0], [30, 30], [0, 30]], float)], 6)
+        faces, nombre = self.lire_stl(formats.ecrire_stl([("a", "#FFFFFF", p + [0, 0, -14], t)], 6_000, "Casbah é", socle=False))
+        self.assertEqual((nombre, faces[:, :, 2].min()), (len(t), 0))
+        self.assertAlmostEqual(self.volume(faces), 30 * 30 * 6 / 6**3, places=3)
 
 
 class TestSortie(unittest.TestCase):
@@ -267,7 +304,7 @@ class TestSortie(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dossier, mock.patch.object(calculer, "collecter", fausse_ville), mock.patch.object(calculer, "enrichir", fausses_hauteurs):
             sortie = Path(dossier)
             rapport = calculer.calculer(["alger", "oran"], 2023, sortie, sortie)
-            self.assertEqual(sorted(f.name for f in sortie.iterdir()), ["centre-alger.glb", "centre-oran.glb", "modele-3d-alger.3tz", "modele-3d-oran.3tz", "rapport.json"])
+            self.assertEqual(sorted(f.name for f in sortie.iterdir()), ["centre-alger.glb", "centre-alger.obj", "centre-alger.stl", "centre-oran.glb", "centre-oran.obj", "centre-oran.stl", "modele-3d-alger.3tz", "modele-3d-oran.3tz", "rapport.json"])
             self.assertEqual((rapport["batiments"], rapport["nb_lignes"]), (800, {}))
             self.assertEqual(rapport["villes"][0]["satellites"], ["Meftah"])
             self.assertGreater(rapport["villes"][0]["centre_batiments"], 0)

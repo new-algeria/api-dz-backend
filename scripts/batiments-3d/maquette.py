@@ -1,4 +1,4 @@
-"""Maquette du centre de chaque ville au format GLB : le fichier à ouvrir dans Blender, SketchUp ou un moteur de jeu.
+"""Maquette du centre de chaque ville : le fichier à ouvrir dans Blender, SketchUp ou un moteur de jeu (GLB).
 
 Le `.3tz` est fait pour être lu tuile par tuile sur le web, avec des extensions que les logiciels de modélisation ne
 connaissent pas. Ici, un glTF 2.0 sans aucune extension : un carré de 4 km de côté, en mètres, l'origine au centre du
@@ -6,7 +6,8 @@ carré, le nord géographique vers −Z (glTF ; vers +Y une fois dans Blender).
 
 Chaque bâtiment est un volume fermé (façades, toit et dessous) séparé des autres : on peut en isoler un, percer des
 ouvertures ou imprimer la maquette. Ils sont réunis par classe de hauteur, un objet et une couleur par classe, plutôt
-qu'en milliers d'objets qui rendraient les logiciels inutilisables.
+qu'en milliers d'objets qui rendraient les logiciels inutilisables. La même maquette sort aussi en OBJ et en STL
+(`formats.py`).
 """
 from __future__ import annotations
 
@@ -18,11 +19,14 @@ import geopandas as gpd
 import numpy as np
 import shapely
 
+from formats import ecrire_obj, ecrire_stl
 from tuiles import HAUTEUR_INCONNUE_M, trianguler
 
 COTE_M = 4_000
-CENTRES = {"alger": (3.0595, 36.7705), "oran": (-0.6405, 35.7010), "constantine": (6.6135, 36.3655)}
-"""Mêmes points que les vues d'ouverture de la visionneuse du site (`VUES_VILLES`)."""
+CENTRES = {"alger": (3.0595, 36.7705), "oran": (-0.6405, 35.7010), "constantine": (6.6135, 36.3655), "bejaia": (5.0735, 36.7520)}
+"""Mêmes points que les vues d'ouverture du site (`VUES_VILLES`), sauf Béjaïa, décalée vers les terres : moins de mer."""
+ECHELLE_IMPRESSION = 20_000
+"""STL : le carré de 4 km tient sur 20 cm, la taille d'un plateau d'imprimante courant."""
 SEUILS_M = (4, 7, 13, 19, 31)
 COULEURS = ("#D6EFE3", "#A3DCC3", "#5FC09A", "#259B72", "#0B6B4E", "#053B2C")
 """Classes et teintes de la légende du site (`SEUILS_HAUTEUR`, `TEINTES_HAUTEUR`)."""
@@ -129,5 +133,13 @@ def construire(batiments: gpd.GeoDataFrame, code: str, ville: str, annee: int, c
         "ville": ville, "longitude": lon, "latitude": lat, "cote_m": COTE_M, "batiments": total, "annee_hauteur": annee,
         "a_savoir": "Unité : le mètre. Hauteurs estimées par satellite, jamais mesurées. Volumes simplifiés sur un sol plat.",
     }
-    chemin.write_bytes(ecrire_glb(objets, notice, credit))
-    return {"batiments": total, "octets": chemin.stat().st_size}
+    entete = [f"{ville} : centre de la ville, carre de {COTE_M // 1000} km, {total} batiments. Unite : le metre, Y vers le haut, nord vers -Z.",
+              f"Hauteurs estimees par satellite en {annee}, jamais mesurees. https://data-dz.com/datasets/batiments-3d", credit]
+    fichiers = {
+        ".glb": ecrire_glb(objets, notice, credit),
+        ".obj": ecrire_obj(objets, entete),
+        ".stl": ecrire_stl(objets, ECHELLE_IMPRESSION, f"{ville} 1:{ECHELLE_IMPRESSION}, mm. data-dz.com, Google Open Buildings, ODbL 1.0", socle=True),
+    }
+    for suffixe, contenu in fichiers.items():
+        chemin.with_suffix(suffixe).write_bytes(contenu)
+    return {"batiments": total, "octets": max(map(len, fichiers.values()))}

@@ -1,8 +1,8 @@
-"""Les bâtiments d'Alger, d'Oran et de Constantine en 3D : calcul complet, d'une commande.
+"""Les villes d'Algérie en 3D : calcul complet, d'une commande.
 
     python scripts/batiments-3d/calculer.py --cache CACHE --sortie SORTIE [--villes alger,oran] [--annee 2023]
 
-Écrit dans SORTIE, par ville, le modèle 3D (`.3tz`) et la maquette du centre (`.glb`), seuls fichiers publiés, et
+Écrit dans SORTIE, par ville, le modèle 3D (`.3tz`) et la maquette du centre (`.glb`, `.obj`, `.stl`), seuls fichiers publiés, et
 `rapport.json`, lu par publier.ts. Une ville à la fois : environ quatre minutes et 4 Go de mémoire pour Alger. Avec
 `--controle`, garde aussi la liste des bâtiments, pour verifier_hauteurs.py ; elle n'est jamais publiée.
 """
@@ -67,7 +67,7 @@ def calculer(villes: list[str], annee: int, cache: Path, sortie: Path, controle:
         "annee_hauteur": annee, "seuil_confiance": CONFIANCE_MIN, "seuil_presence": SEUIL_PRESENCE, "ecart_max_m": ECART_MAX_M,
         "satellite_batiments_min": SATELLITE_BATIMENTS_MIN, "satellite_ecart_max_m": SATELLITE_ECART_MAX_M,
         "batiments": sum(v["batiments"] for v in resumes), "villes": resumes, "octets_max": max(octets),
-        "centre_cote_m": maquette.COTE_M,
+        "centre_cote_m": maquette.COTE_M, "echelle_impression": maquette.ECHELLE_IMPRESSION,
         "nb_lignes": {},
     }
     (sortie / "rapport.json").write_text(json.dumps(rapport, ensure_ascii=False, indent=1), "utf-8")

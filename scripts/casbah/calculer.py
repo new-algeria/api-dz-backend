@@ -43,7 +43,7 @@ def calculer(annee: int, cache: Path, sortie: Path) -> dict:
         blocs[modele.MER] = modele.bloc(zone["mer"], lambda x, y: np.zeros(len(x)), 60)
     octets = [
         modele.ecrire_modele(complets, blocs, sortie / "modele-3d-casbah.3tz", CREDIT),
-        modele.ecrire_maquette_glb(complets, blocs, annee, sortie / "casbah-maquette.glb", CREDIT),
+        modele.ecrire_maquettes(complets, blocs, annee, sortie / "casbah-maquette.glb", CREDIT),
     ]
     casbah = complets[complets["casbah"]]
     connues = casbah["hauteur_m"].dropna()

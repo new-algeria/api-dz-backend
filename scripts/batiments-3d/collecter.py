@@ -1,4 +1,4 @@
-"""Empreintes individuelles (Google Open Buildings v3) et contour des agglomérations d'Alger, d'Oran et de Constantine.
+"""Empreintes individuelles (Google Open Buildings v3) et contour de grandes agglomérations d'Algérie.
 
 Le périmètre suit la règle de l'ONS (Armature urbaine 2008, 4.2.4), appliquée au bâti d'aujourd'hui : au moins
 100 constructions, aucune à plus de 200 m de la plus proche, contour placé à 200 m des dernières constructions, sans
@@ -67,6 +67,7 @@ VILLES = {
     "alger": Ville("Alger", 3.0588, 36.7538),
     "oran": Ville("Oran", -0.6331, 35.6969),
     "constantine": Ville("Constantine", 6.6147, 36.3650),
+    "bejaia": Ville("Béjaïa", 5.0840, 36.7515),
 }
 
 

@@ -9,7 +9,7 @@ const rapport: RapportCasbah = {
 
 describe("la Casbah en 3D", () => {
   it("ne publie que le modèle de la page et la maquette", () => {
-    expect(FICHIERS.flatMap((f) => f.formats.map((format) => `${f.nom}.${format}`))).toEqual(["modele-3d-casbah.3tz", "casbah-maquette.glb"]);
+    expect(FICHIERS.flatMap((f) => f.formats.map((format) => `${f.nom}.${format}`))).toEqual(["modele-3d-casbah.3tz", "casbah-maquette.glb", "casbah-maquette.obj", "casbah-maquette.stl"]);
     expect(FICHIERS.filter((f) => f.principal)).toHaveLength(1);
   });
 
@@ -26,6 +26,7 @@ describe("la Casbah en 3D", () => {
       expect(texte).toContain("Airbus Defence and Space GmbH");
       expect(texte).toContain("données Copernicus Sentinel modifiées");
     }
+    expect(readme).toContain("un disque de 19 cm, à l'échelle 1:6 000");
     expect(licence_code).toBe("ODbL-1.0");
     expect(infos_source.nb_enregistrements).toBe(1077);
     expect(Object.keys(titre)).toEqual(Object.keys(description));

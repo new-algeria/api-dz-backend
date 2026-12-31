@@ -5,13 +5,16 @@ import { nombre, type FichierPublie } from "../commun/publication.js";
 
 export const CODE = "casbah-3d";
 export const SLUG = "casbah-alger-3d";
-export const MIGRATION = "20270121000091";
+export const MIGRATION = "20270123000093";
 
-/** Le modèle affiché sur la fiche, et la maquette pour Blender, SketchUp ou l'impression 3D. Rien d'autre : pas de tableau. */
+/** Le modèle affiché sur la fiche, et la même en maquette pour les logiciels de 3D et l'impression. Rien d'autre : pas de tableau. */
 export const FICHIERS: FichierPublie[] = [
   { nom: "modele-3d-casbah", formats: ["3tz"], principal: "3tz" },
-  { nom: "casbah-maquette", formats: ["glb"] },
+  { nom: "casbah-maquette", formats: ["glb", "obj", "stl"] },
 ];
+
+/** STL : même valeur que dans modele.py. */
+const ECHELLE_IMPRESSION = 6_000;
 
 export interface RapportCasbah {
   edition: string;
@@ -41,12 +44,20 @@ export function champs(r: RapportCasbah) {
 La Casbah posée sur sa colline, face à la mer : **${nombre(r.batiments)} bâtiments, ${nombre(r.patios)} cours et patios**, et le relief qui monte d'environ ${nombre(r.altitude_min_m)} à ${nombre(r.altitude_max_m)} m d'altitude. Les ${nombre(r.batiments_autour)} bâtiments voisins et ${r.monuments.length} monuments nommés complètent la maquette. La Casbah d'Alger est inscrite au patrimoine mondial de l'UNESCO depuis 1992.
 
 ### Fichiers
-**Pour Blender, SketchUp ou l'impression 3D** : \`casbah-maquette\` (\`.glb\`).
-- Unité : le mètre. Altitude 0 : le niveau de la mer. Le nord est vers +Y dans Blender.
+**Maquette à ouvrir dans un logiciel de 3D** : \`casbah-maquette\`, dans trois formats :
+
+| Format | Pour |
+|---|---|
+| \`.glb\` | Blender, SketchUp et les moteurs de jeu (Unreal, Godot, Unity avec glTFast) : le plus léger, avec ses couleurs |
+| \`.obj\` | 3ds Max, Maya, Cinema 4D, Rhino et la plupart des autres logiciels |
+| \`.stl\` | Impression 3D : un disque de ${nombre((2 * r.rayon_m * 1000) / ECHELLE_IMPRESSION / 10)} cm, à l'échelle 1:${nombre(ECHELLE_IMPRESSION)}, avec son relief et son socle |
+
+- Dans Blender : Fichier, Importer, glTF 2.0, puis choisir le \`.glb\`.
+- GLB et OBJ sont en mètres. Altitude 0 : le niveau de la mer. Le nord est vers +Y dans Blender.
 - Un objet pour la Casbah, un pour les quartiers autour, un par monument, un pour le relief et un pour la mer : on peut masquer, isoler ou modifier chacun.
 - Chaque bâtiment est un volume fermé, comme le socle.
 
-**Pour le web et les globes 3D** : \`modele-3d-casbah\` (3D Tiles 1.1 dans une archive \`.3tz\`), affiché sur cette page. Chaque bâtiment porte son \`id\` OpenStreetMap, sa \`hauteur\` estimée en mètres (0 si elle est inconnue), sa \`surface\` au sol en m² et, pour un monument, son nom en français, en anglais et en arabe.
+**Modèle pour le web et les globes 3D** : \`modele-3d-casbah\` (3D Tiles 1.1 dans une archive \`.3tz\`), affiché sur cette page. Chaque bâtiment porte son \`id\` OpenStreetMap, sa \`hauteur\` estimée en mètres (0 si elle est inconnue), sa \`surface\` au sol en m² et, pour un monument, son nom en français, en anglais et en arabe.
 
 ### Monuments nommés
 ${r.monuments.map((m) => `- ${m}`).join("\n")}
@@ -86,7 +97,7 @@ ${r.monuments.map((m) => `- ${m}`).join("\n")}
     licence_details:
       "Contours © contributeurs OpenStreetMap (ODbL 1.0), par Overture Maps ; hauteurs Google Open Buildings 2.5D Temporal (CC BY 4.0) ; relief Copernicus DEM GLO-30 © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018 ; contient des données Copernicus Sentinel modifiées ; maquette publiée sous ODbL 1.0.",
     url_source: "https://www.openstreetmap.org/copyright",
-    mots_cles: ["Casbah", "Casbah d'Alger", "3D", "maquette", "modèle 3D", "GLB", "3D Tiles", "Blender", "SketchUp", "impression 3D", "architecture", "patrimoine", "UNESCO", "médina", "patio", "Ketchaoua", "Alger", "relief", "OpenStreetMap"],
+    mots_cles: ["Casbah", "Casbah d'Alger", "3D", "maquette", "modèle 3D", "GLB", "OBJ", "STL", "3D Tiles", "Blender", "SketchUp", "impression 3D", "architecture", "patrimoine", "UNESCO", "médina", "patio", "Ketchaoua", "Alger", "relief", "OpenStreetMap"],
     frequence_maj: "annuelle",
     infos_source: {
       nb_enregistrements: r.batiments,

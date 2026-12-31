@@ -104,8 +104,11 @@ class TestModele(unittest.TestCase):
     def test_maquette_un_objet_par_monument_et_des_volumes_fermes(self):
         with tempfile.TemporaryDirectory() as dossier:
             chemin = Path(dossier) / "m.glb"
-            modele.ecrire_maquette_glb(self.b, self.blocs, 2023, chemin, "crédit")
+            modele.ecrire_maquettes(self.b, self.blocs, 2023, chemin, "crédit")
             scene, corps = lire_glb(chemin.read_bytes())
+            obj, stl = chemin.with_suffix(".obj").read_text("ascii"), chemin.with_suffix(".stl").read_bytes()
+        self.assertIn("\no Mosquee_Ketchaoua\n", obj)
+        self.assertEqual(int(np.frombuffer(stl, "<u4", 1, 80)[0]), obj.count("\nf "))
         self.assertEqual({n["name"] for n in scene["nodes"]}, {"Casbah", "Quartiers autour", "Mosquée Ketchaoua", "Relief", "Mer"})
         self.assertNotIn("extensionsUsed", scene)
         self.assertEqual(scene["asset"]["copyright"], "crédit")

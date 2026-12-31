@@ -47,6 +47,8 @@ const TYPES_MEDIA: Record<string, string> = {
   parquet: "application/vnd.apache.parquet",
   "3tz": "application/vnd.maxar.archive.3tz+zip",
   glb: "model/gltf-binary",
+  obj: "model/obj",
+  stl: "model/stl",
 };
 
 /** Mentions à reproduire, selon les sources de la donnée et de ses fichiers. */
