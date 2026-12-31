@@ -15,6 +15,7 @@ import { budgetPublic, questionsRepondues } from "../lib/djazai/budget.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
 import { cleModele3D, FORMATS_NATIFS, lienPaquetComplet, lienTelechargement } from "../lib/fichiers.js";
 import { lireTuile, NOM_TUILE, typeTuile } from "../lib/modele-3d.js";
+import { chargerOrbites } from "../lib/satellites.js";
 import { chargerCarteTwiza, resumerCarte } from "../lib/twiza.js";
 import { chargerChiffresWilayas, codeWilaya, rangDe } from "../lib/wilayas.js";
 import { langueApercu, pageIntrouvable, pagePartage, type FicheApercu } from "../lib/partage.js";
@@ -496,6 +497,37 @@ routesPubliques.openapi(
     const resume = resumerCarte(await chargerCarteTwiza());
     mettreEnCache(c, "donnees");
     return c.json(resume, 200);
+  }
+);
+
+const OrbiteSatellite = z
+  .object({
+    norad: z.number().int().openapi({ description: "Numéro du catalogue spatial" }),
+    nom: z.string(),
+    tle: z.tuple([z.string(), z.string()]).nullable().openapi({ description: "Les deux lignes de l'orbite, à donner à un modèle SGP4 ; `null` pour un satellite géostationnaire" }),
+    longitude_fixe: z.number().nullable().openapi({ description: "Satellite géostationnaire : longitude du point de l'équateur qu'il surplombe, en degrés" }),
+    relevee_le: z.string().nullable().openapi({ description: "Date de l'orbite, en temps universel" }),
+  })
+  .openapi("OrbiteSatellite");
+
+routesPubliques.openapi(
+  createRoute({
+    method: "get",
+    path: "/v1/satellites",
+    tags: ["Référentiels"],
+    summary: "Orbites des satellites algériens",
+    description:
+      "Dernières orbites publiques des satellites algériens (US Space Force, lues sur https://db.satnogs.org, CC BY-SA 4.0), pour calculer leur position avec un modèle SGP4. " +
+      "Relus toutes les 8 heures. Alimente le globe de https://data-dz.com/datasets/satellites-algeriens.",
+    responses: {
+      ...json(z.object({ lu_le: z.string(), satellites: z.array(OrbiteSatellite) }), "Une orbite par satellite"),
+      ...reponsesErreur(429, 503),
+    },
+  }),
+  async (c) => {
+    const orbites = await chargerOrbites();
+    mettreEnCache(c, "donnees");
+    return c.json(orbites, 200);
   }
 );
 
