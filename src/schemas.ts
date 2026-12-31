@@ -74,6 +74,7 @@ export const ResumeDonnee = z
       description: "Fichiers non redistribuables par data-dz : `ressources` est vide et /data, /sample, /download répondent 403 `not_redistributable`",
     }),
     lien_paquet: z.string().nullable().openapi({ description: "Où obtenir une donnée restreinte (paquet npm de la source)" }),
+    mise_en_avant: z.boolean().openapi({ description: "Présentée comme une nouveauté sur le site après sa publication" }),
     source: Source.nullable(),
     infos_source: z.record(z.string(), z.unknown()).nullable(),
     version: z

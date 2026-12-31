@@ -135,7 +135,7 @@ Un fichier existe sur R2 dans un ou plusieurs formats d'origine (JSON, GeoJSON, 
 |---|---|
 | `GET /v1/admin/datasets?q=&statut=` | Toutes les données, tous statuts |
 | `POST /v1/admin/datasets` | Créer (brouillon par défaut) |
-| `PATCH /v1/admin/datasets/:slug` | Modifier ; masquer = `{"statut": "archive"}` ou `"brouillon"` |
+| `PATCH /v1/admin/datasets/:slug` | Modifier ; masquer = `{"statut": "archive"}` ou `"brouillon"` ; `mise_en_avant` (vrai par défaut : badge « Nouveau », accueil, tête du catalogue) ; `publication_prevue` (date ISO à venir, `null` pour annuler) : la base publie la donnée à cette date (`pg_cron`, migration data-dz `20270127000097`) |
 | `PUT /v1/admin/datasets/:slug` | Créer ou mettre à jour (synchro) : ne change jamais le statut ni l'illustration d'une donnée existante, ni sa licence si `licence_manuelle` |
 | `GET /v1/admin/slugs/:slug` | L'identifiant est-il libre ? (`utilise_par` : donnée qui le porte ou l'a porté) |
 | `POST /v1/admin/datasets/:slug/rename` | Changer l'identifiant `{"slug", "illustration_actuelle"?}` : l'ancien est gardé dans `anciens_slugs` (migration `20261029000010`), la fiche et ses sous-routes y redirigent en 307, les liens des notifications sont réécrits ; 409 `slug_taken` ou `synchronized_source` (la synchro retrouve ses données par leur identifiant) |
@@ -148,7 +148,7 @@ Un fichier existe sur R2 dans un ou plusieurs formats d'origine (JSON, GeoJSON, 
 | `POST` / `DELETE /v1/admin/datasets/:slug/illustration` | Illustration (multipart `image`, PNG / JPEG / WebP, 2 Mo) dans `web-assets/datasets/` |
 | `GET /v1/admin/sources` | Toutes les sources, sans cache (le public `/v1/sources` est en cache 1 h) |
 | `POST /v1/admin/sources` | Créer une source `{"nom", "url"?, "description"?}` : slug tiré du nom, type repris de la source `communaute` ; 409 `source_exists` (`details.slug`) si le nom existe déjà (casse et accents ignorés) |
-| `POST /v1/admin/submissions/:id/publish` | Met en ligne une proposition `acceptee` (session admin uniquement, pas `CLE_SYNCHRO`), voir ci-dessous |
+| `POST /v1/admin/submissions/:id/publish` | Met en ligne une proposition `acceptee` (session admin uniquement, pas `CLE_SYNCHRO`), voir ci-dessous ; mêmes `mise_en_avant` et `publication_prevue` pour une nouvelle donnée |
 | `GET /v1/admin/sync`, `GET /v1/admin/sync/:code` | Synchronisations (tables `synchronisations`, `synchro_executions`) : réglages, `prochaine_execution`, `a_faire`, 10 dernières exécutions, dernières versions des données de la source |
 | `PATCH /v1/admin/sync/:code` | `{"actif"?, "intervalle_jours"? (1-365), "forcer"?}` (page `/admin/sync` du site) |
 | `GET\|PUT\|PATCH\|DELETE /v1/admin/sync/openstreetmap/flux[/:flux]` | Flux OpenStreetMap (table `osm_flux`) : `PUT {"dataset_slug", "fichier", "cle", "valeurs": [], "exige"?, "rayon_m"?, "actif"?, "ordre"?}` ; la donnée doit exister |

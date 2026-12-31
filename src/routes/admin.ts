@@ -25,7 +25,7 @@ import { lireConfig } from "../config.js";
 import { envoyerParResend } from "../lib/email.js";
 import { chargerChiffresHebdo, construireResumeHebdo, semaineEcoulee } from "../lib/resume-hebdo.js";
 import { supabaseAdmin } from "../lib/supabase.js";
-import { publierProposition } from "../lib/propositions.js";
+import { publierProposition, terminerProposition } from "../lib/propositions.js";
 import { ErreurApi } from "../lib/erreurs.js";
 import { cleModele3D, ficheApercu } from "../lib/fichiers.js";
 import { lireTuile, NOM_TUILE, typeTuile } from "../lib/modele-3d.js";
@@ -102,6 +102,11 @@ const DescriptionMultilingue = z.object({
 });
 const UrlHttp = z.url({ protocol: /^https?$/ }).max(500);
 
+const DatePrevue = z.iso
+  .datetime({ offset: true })
+  .refine((date) => Date.parse(date) > Date.now(), "La date de publication doit être dans le futur.")
+  .openapi({ description: "Publication automatique à cette date (la donnée reste invisible jusque-là)", example: "2027-01-05T09:10:00+01:00" });
+
 const ChampsDonnee = z.object({
   titre: Multilingue,
   description: DescriptionMultilingue.nullable().optional(),
@@ -116,6 +121,8 @@ const ChampsDonnee = z.object({
   frequence_maj: z.string().max(60).nullable().optional(),
   infos_source: z.record(z.string(), z.unknown()).nullable().optional(),
   statut: z.enum(STATUTS).optional(),
+  mise_en_avant: z.boolean().optional().openapi({ description: "Présentée comme une nouveauté sur le site (vrai par défaut)" }),
+  publication_prevue: DatePrevue.nullable().optional(),
 });
 
 // ---------------------------------------------------------------- Lecture
@@ -178,7 +185,15 @@ routesAdmin.openapi(
     request: { params: ParamsSlug, body: { content: { "application/json": { schema: ChampsDonnee.partial() } }, required: true } },
     responses: { ...ok(Donnee, "Donnée modifiée"), ...reponsesErreur(400, 401, 403, 404) },
   }),
-  async (c) => c.json(await modifierDonnee(c.req.valid("param").slug, c.req.valid("json")), 200)
+  async (c) => {
+    const { slug } = c.req.valid("param");
+    const champs = c.req.valid("json");
+    const publiee = champs.statut === "publie" && (await chargerDonneeAdmin(slug)).statut !== "publie";
+    const donnee = await modifierDonnee(slug, champs);
+    // Proposition programmée, puis publiée à la main avant l'heure : son auteur est prévenu maintenant.
+    if (publiee) await terminerProposition(donnee);
+    return c.json(donnee, 200);
+  }
 );
 
 routesAdmin.openapi(
@@ -823,12 +838,21 @@ routesAdmin.openapi(
     description:
       "Nouvelle donnée : créée avec le contenu de la proposition et la source `source_slug` (par défaut « communauté »), puis publiée. Mise à jour : nouvelle version de la donnée visée. " +
       "Les fichiers CSV, JSON et GeoJSON sont copiés tels quels, un Excel devient un CSV (première feuille) ; les autres formats sont ignorés et listés. " +
-      "La proposition passe ensuite en « publiée » et son auteur est notifié. Session d'un administrateur uniquement.",
+      "La proposition passe ensuite en « publiée » et son auteur est notifié. Avec `publication_prevue` (nouvelle donnée), tout est préparé mais la donnée reste invisible et la proposition « acceptée » jusqu'à cette date. Session d'un administrateur uniquement.",
     security: securite,
     request: {
       params: z.object({ id: z.uuid().openapi({ param: { name: "id", in: "path" } }) }),
       body: {
-        content: { "application/json": { schema: z.object({ slug: Slug.optional(), source_slug: z.string().regex(/^[a-z0-9-]{1,60}$/).optional() }) } },
+        content: {
+          "application/json": {
+            schema: z.object({
+              slug: Slug.optional(),
+              source_slug: z.string().regex(/^[a-z0-9-]{1,60}$/).optional(),
+              mise_en_avant: z.boolean().optional(),
+              publication_prevue: DatePrevue.optional(),
+            }),
+          },
+        },
         required: false,
       },
     },
@@ -839,8 +863,9 @@ routesAdmin.openapi(
           creee: z.boolean(),
           version: z.object({ numero: z.string(), nb_lignes: z.number().nullable(), colonnes: z.array(z.unknown()), fichiers: z.number() }),
           fichiers_ignores: z.array(z.string()),
+          publication_prevue: z.string().nullable(),
         }),
-        "Proposition en ligne"
+        "Proposition en ligne, ou programmée"
       ),
       ...reponsesErreur(400, 401, 403, 404, 409, 422),
     },

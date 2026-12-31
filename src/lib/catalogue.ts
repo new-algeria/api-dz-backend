@@ -57,11 +57,11 @@ const COLONNES_FICHE = `
 
 /**
  * Colonnes ajoutées par des migrations récentes : `illustration_url` (20261025000009), `diffusion_restreinte`
- * et `licence_manuelle` (20261031000011). Tant qu'une migration n'est pas appliquée, on relance la requête
+ * et `licence_manuelle` (20261031000011), `mise_en_avant` et `publication_prevue` (20270127000097). Tant qu'une migration n'est pas appliquée, on relance la requête
  * sans la colonne inconnue (code Postgres 42703) au lieu de casser l'API ; elle vaut alors sa valeur par défaut.
  * Même principe pour la source et la licence des fichiers (`SOURCE_FICHIERS`, relation absente : PGRST200).
  */
-const COLONNES_RECENTES = ["illustration_url", "diffusion_restreinte", "licence_manuelle", "nb_vues", "nb_telechargements"] as const;
+const COLONNES_RECENTES = ["illustration_url", "diffusion_restreinte", "licence_manuelle", "nb_vues", "nb_telechargements", "mise_en_avant", "publication_prevue"] as const;
 const colonnesAbsentes = new Set<string>();
 let sourceFichiersAbsente = false;
 
@@ -241,6 +241,7 @@ type LigneResume = Record<string, unknown> & {
   illustration_url?: string | null;
   diffusion_restreinte?: boolean;
   licence_manuelle?: boolean;
+  mise_en_avant?: boolean;
 };
 
 const origineDe = (ligne: Record<string, unknown>): OrigineDonnee => ({
@@ -249,7 +250,7 @@ const origineDe = (ligne: Record<string, unknown>): OrigineDonnee => ({
 });
 
 function versResume(ligne: LigneResume) {
-  const { sources, versions, illustration_url, diffusion_restreinte: _restreinte, licence_manuelle: _manuelle, ...reste } = ligne;
+  const { sources, versions, illustration_url, diffusion_restreinte: _restreinte, licence_manuelle: _manuelle, publication_prevue: _prevue, ...reste } = ligne;
   const { fichiers, ...version } = (versions ?? {}) as Record<string, unknown> & { fichiers?: FichierInterne[] | null };
   const restreinte = estRestreinte(ligne);
   return {
@@ -257,6 +258,7 @@ function versResume(ligne: LigneResume) {
     illustration_url: illustration_url ?? null,
     diffusion_restreinte: restreinte,
     lien_paquet: restreinte ? lienPaquet(ligne) : null,
+    mise_en_avant: ligne.mise_en_avant ?? true,
     nb_vues: Number(ligne.nb_vues ?? 0),
     nb_telechargements: Number(ligne.nb_telechargements ?? 0),
     source: sources ?? null,
