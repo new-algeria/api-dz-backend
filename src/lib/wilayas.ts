@@ -66,6 +66,8 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   "casbah-alger-3d",
   // Arrêts de bus relevés à Alger seulement : les autres wilayas n'en auraient que quelques-uns, au bout d'une ligne.
   "arrets-et-lignes-de-bus-d-alger",
+  // Même chose pour les transports d'Oran.
+  "arrets-et-lignes-de-transport-d-oran",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */
