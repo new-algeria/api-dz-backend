@@ -1,5 +1,5 @@
 // « Le cinéma algérien » (`cinema-algerien`) : tableaux, contrôles et textes de la fiche.
-// Les listes sont tenues à la main dans films.json, prix.json, oscars.json et ecartes.json.
+// Les listes sont tenues à la main dans films.json, prix.json, oscars.json et ecartes.json et images.json.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { nombre } from "../commun/publication.js";
@@ -10,8 +10,8 @@ export const MIGRATION = "20270129000099";
 export const PREMIERE_ANNEE = 1962;
 
 export const FICHIERS = [
-  { nom: "films-par-annee", formats: ["json", "csv"], principal: "json" },
-  { nom: "films", formats: ["json", "csv"] },
+  { nom: "films", formats: ["json", "csv"], principal: "json" },
+  { nom: "films-par-annee", formats: ["json", "csv"] },
   { nom: "realisateurs", formats: ["json", "csv"] },
   { nom: "prix", formats: ["json", "csv"] },
   { nom: "algerie-aux-oscars", formats: ["json", "csv"] },
@@ -50,11 +50,28 @@ export interface EnvoiOscar {
   realisation: string;
 }
 
+interface Credit {
+  /** Nom du fichier sur Wikimedia Commons. */
+  fichier: string;
+  /** null : auteur inconnu. */
+  auteur: string | null;
+  licence: string;
+}
+export interface Images {
+  /** Par film : son affiche, ou une photo qui s'y rapporte (scène, tournage, équipe). */
+  films: Record<string, Credit & { genre: "affiche" | "photo" }>;
+  /** Par personne : portrait montré pour ses films sans image. */
+  portraits: Record<string, Credit & { nom: string }>;
+}
+
 const lire = <T>(nom: string) => JSON.parse(readFileSync(join(import.meta.dirname, nom), "utf8")) as T;
 export const FILMS = lire<Film[]>("films.json");
 export const PRIX = lire<Prix[]>("prix.json");
 export const OSCARS = lire<EnvoiOscar[]>("oscars.json");
 export const ECARTES = lire<{ wikidata: string; raison: string }[]>("ecartes.json");
+export const IMAGES = lire<Images>("images.json");
+/** Affiche dite « domaine public » : au plus 50 ans après le film (droit algérien). Au-delà, il faut une licence libre. */
+export const DERNIERE_AFFICHE_LIBRE = 1976;
 
 export const estCoproduction = (f: Film) => f.pays.length > 1;
 
@@ -94,26 +111,71 @@ export function erreursListes(films: readonly Film[] = FILMS, prix: readonly Pri
 
 const lien = (id: string | null) => (id ? `https://www.wikidata.org/wiki/${id}` : null);
 
-export function lignesFilms(films: readonly Film[] = FILMS, prix: readonly Prix[] = PRIX) {
-  return films.map((f) => ({
-    titre: f.titre,
-    titre_ar: f.titre_ar,
-    titre_en: f.titre_en,
-    annee: f.annee,
-    realisation: f.realisation.join(", "),
-    type: f.type,
-    format: f.format,
-    duree_minutes: f.duree_minutes,
-    genres: f.genres.join(", ") || null,
-    production: estCoproduction(f) ? "Coproduction" : "Algérie seule",
-    pays: f.pays.join(", "),
-    realisatrice: f.realisatrice ? "oui" : "non",
-    prix: prix.filter((p) => p.wikidata === f.wikidata).map((p) => `${p.recompense} (${p.festival} ${p.annee})`).join(" ; ") || null,
-    origine_algerienne_selon: f.sources.join(", "),
-    wikidata: f.wikidata,
-    imdb: f.imdb,
-    article: f.article,
-  }));
+/** Erreurs de saisie des images ; vide si tout va bien. */
+export function erreursImages(images: Images = IMAGES, films: readonly Film[] = FILMS): string[] {
+  const erreurs: string[] = [];
+  const parId = new Map(films.map((f) => [f.wikidata, f]));
+  const noms = new Set(films.flatMap((f) => f.realisation));
+  const libre = (licence: string) => /^(Domaine public|CC0|CC BY(-SA)? \d\.\d|GODL-India)$/.test(licence);
+  for (const [id, i] of [...Object.entries(images.films), ...Object.entries(images.portraits)]) {
+    if (!/\.(jpe?g|png|webp)$/i.test(i.fichier)) erreurs.push(`${id} : fichier ${i.fichier}`);
+    if (!libre(i.licence)) erreurs.push(`${id} : licence ${i.licence}`);
+  }
+  for (const [id, i] of Object.entries(images.films)) {
+    const film = parId.get(id);
+    if (!film) erreurs.push(`${id} : image d'un film absent de la liste`);
+    else if (i.genre === "affiche" && i.licence === "Domaine public" && film.annee > DERNIERE_AFFICHE_LIBRE) erreurs.push(`${id} (${film.titre}) : affiche trop récente pour le domaine public`);
+  }
+  for (const [id, i] of Object.entries(images.portraits)) if (!noms.has(i.nom)) erreurs.push(`${id} : ${i.nom} n'a réalisé aucun film de la liste`);
+  return erreurs;
+}
+
+/** Portrait d'un film sans image : la première personne citée à la réalisation qui en a un. */
+export function portraitDe(film: Film, images: Images = IMAGES) {
+  if (images.films[film.wikidata]) return null;
+  for (const nom of film.realisation) {
+    const trouve = Object.entries(images.portraits).find(([, p]) => p.nom === nom);
+    if (trouve) return { wikidata: trouve[0], ...trouve[1] };
+  }
+  return null;
+}
+
+/** Une ligne par film : ceux qui ont une image d'abord, puis ceux qui ont un portrait, puis les autres, par année. */
+export function lignesFilms(films: readonly Film[] = FILMS, prix: readonly Prix[] = PRIX, images: Images = IMAGES) {
+  const rang = (f: Film) => (images.films[f.wikidata] ? 0 : portraitDe(f, images) ? 1 : 2);
+  const ranges = [...films].sort((a, b) => rang(a) - rang(b) || a.annee - b.annee);
+  return ranges.map((f) => {
+    const image = images.films[f.wikidata];
+    const portrait = portraitDe(f, images);
+    return {
+      titre: f.titre,
+      titre_ar: f.titre_ar,
+      titre_en: f.titre_en,
+      annee: f.annee,
+      realisation: f.realisation.join(", "),
+      type: f.type,
+      format: f.format,
+      duree_minutes: f.duree_minutes,
+      genres: f.genres.join(", ") || null,
+      production: estCoproduction(f) ? "Coproduction" : "Algérie seule",
+      pays: f.pays.join(", "),
+      realisatrice: f.realisatrice ? "oui" : "non",
+      prix: prix.filter((p) => p.wikidata === f.wikidata).map((p) => `${p.recompense} (${p.festival} ${p.annee})`).join(" ; ") || null,
+      origine_algerienne_selon: f.sources.join(", "),
+      wikidata: f.wikidata,
+      imdb: f.imdb,
+      article: f.article,
+      wikimedia_commons: image ? `File:${image.fichier}` : null,
+      image_genre: image?.genre ?? null,
+      image_auteur: image?.auteur ?? null,
+      image_licence: image?.licence ?? null,
+      portrait_nom: portrait?.nom ?? null,
+      portrait_wikidata: portrait?.wikidata ?? null,
+      portrait_commons: portrait ? `File:${portrait.fichier}` : null,
+      portrait_auteur: portrait?.auteur ?? null,
+      portrait_licence: portrait?.licence ?? null,
+    };
+  });
 }
 
 /** Trois séries, une valeur par année (0 compris : aucun film trouvé cette année-là). */
@@ -170,6 +232,8 @@ export interface RapportCinema {
   nb_prix: number;
   nb_sans_duree: number;
   nb_sans_titre_ar: number;
+  nb_avec_image: number;
+  nb_avec_portrait: number;
   nb_ecartes_incomplets: number;
   premiere_annee: number;
   derniere_annee: number;
@@ -195,12 +259,14 @@ export function rapportCinema(a_relire: RapportCinema["a_relire"], films: readon
     nb_prix: PRIX.length,
     nb_sans_duree: nb((f) => f.duree_minutes === null),
     nb_sans_titre_ar: nb((f) => !f.titre_ar),
+    nb_avec_image: nb((f) => Boolean(IMAGES.films[f.wikidata])),
+    nb_avec_portrait: nb((f) => portraitDe(f) !== null),
     nb_ecartes_incomplets: ECARTES.filter((e) => e.raison.startsWith("année")).length,
     premiere_annee: Math.min(...films.map((f) => f.annee)),
     derniere_annee: Math.max(...films.map((f) => f.annee)),
     premier_realisateur: real[0].realisateur,
     premier_nb: real[0].nb_films,
-        a_relire,
+    a_relire,
   };
 }
 
@@ -221,8 +287,8 @@ ${r.nb_films} films sortis entre ${r.premiere_annee} et ${r.derniere_annee} : ${
 Sur cette liste, ${r.premier_realisateur} est le plus présent, avec ${r.premier_nb} films.
 
 ### Fichiers
-- \`films-par-annee\` (principal) : nombre de films de la liste par année, en trois séries (tous, Algérie seule, coproductions).
-- \`films\` : une ligne par film. Titre (français, arabe, anglais), année, réalisation, type, format, durée, genres, pays, prix, identifiants Wikidata et IMDb, article Wikipédia.
+- \`films\` (principal) : une ligne par film. Titre (français, arabe, anglais), année, réalisation, type, format, durée, genres, pays, prix, identifiants Wikidata et IMDb, article Wikipédia, image libre avec son auteur et sa licence. Les films qui ont une image viennent en premier.
+- \`films-par-annee\` : nombre de films de la liste par année, en trois séries (tous, Algérie seule, coproductions).
 - \`realisateurs\` : les ${r.nb_realisateurs} réalisateurs et réalisatrices, avec leurs films de la liste.
 - \`prix\` : ${r.nb_prix} grandes récompenses (Cannes, Venise, Berlin, Oscars, César, Carthage, FESPACO…). C'est une sélection, pas tout le palmarès.
 - \`algerie-aux-oscars\` : les films envoyés par l'Algérie pour l'Oscar du meilleur film international, et leur résultat.
@@ -235,11 +301,13 @@ Sur cette liste, ${r.premier_realisateur} est le plus présent, avec ${r.premier
 - \`pays\` réunit les pays donnés par les deux sources, qui ne sont pas toujours d'accord.
 - L'année est celle de la sortie ou de la première présentation. Les sources diffèrent parfois d'un an ou deux.
 - Une case vide veut dire « non connu » : la durée manque pour ${r.nb_sans_duree} films, le titre arabe pour ${r.nb_sans_titre_ar}. Certains titres arabes sont des traductions, pas le titre d'origine.
+- **Images** : ${r.nb_avec_image} films ont une affiche ou une photo libre de droits. Pour ${r.nb_avec_portrait} autres, le fichier donne le portrait de la personne qui a réalisé le film. Les affiches récentes sont protégées et ne sont pas reprises.
 - Les séries, les téléfilms et les émissions ne sont pas comptés.
 - Deux films envoyés aux Oscars (La Route d'Istanbul et Nos frangins) ne sont pas dans \`films\` : aucune coproduction algérienne claire n'a été trouvée.
 
 ### Sources et licence
-Wikidata (CC0) et les articles de Wikipédia en français, cités dans la colonne \`article\`, relus et recoupés par data-dz. Seuls des faits sont repris, aucun texte ni aucune affiche.
+Wikidata (CC0) et les articles de Wikipédia en français, cités dans la colonne \`article\`, relus et recoupés par data-dz. Seuls des faits sont repris, aucun texte.
+Les images viennent de Wikimedia Commons et gardent chacune leur licence (colonnes \`image_licence\` et \`portrait_licence\`).
 Liste publiée sous licence CC BY 4.0. Il manque un film ? Dis-le en commentaire.
 `,
     categorie_slug: "culture-tourisme",
