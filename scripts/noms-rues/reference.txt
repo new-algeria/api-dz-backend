@@ -1,0 +1,139 @@
+# Noms les plus portés, tenus à la main : une ligne par nom.
+# nom | nom en arabe | catégorie (P personnage, D date, R révolution et nation, L lieu, E équipement, N nature) | genre (f, h, vide) | qui, quoi | autres écritures latines ; … | autres écritures arabes ; …
+# « * » devant une écriture : seulement avec un titre (« Colonel Bouguerra », pas « Rue Bouguerra »).
+# La casse, les accents, l'ordre des mots et les transcriptions proches sont déjà rapprochés par noms.py.
+1er Novembre 1954|أول نوفمبر 1954|D||Début de la guerre de libération|1 novembre|
+5 Juillet 1962|5 جويلية 1962|D||Indépendance de l'Algérie|5 juillet|
+20 Août 1955 et 1956|20 أوت 1955 و1956|D||Offensive du Nord-Constantinois (1955) et congrès de la Soummam (1956)|20 aout|
+11 Décembre 1960|11 ديسمبر 1960|D||Manifestations pour l'indépendance|11 decembre|
+17 Octobre 1961|17 أكتوبر 1961|D||Manifestation des Algériens réprimée à Paris|17 octobre|
+8 Mai 1945|8 ماي 1945|D||Manifestations et massacres de Sétif, Guelma et Kherrata|8 mai|
+19 Mars 1962|19 مارس 1962|D||Cessez-le-feu après les accords d'Évian, fête de la Victoire|19 mars|
+19 Mai 1956|19 ماي 1956|D||Grève des étudiants et des lycéens|19 mai|
+24 Février|24 فيفري|D||Création de l'UGTA (1956) et nationalisation des hydrocarbures (1971)|24 fevrier|
+18 Février|18 فيفري|D||Journée nationale du chahid|18 fevrier|
+24 Avril|24 أفريل|D|||24 avril|
+19 Juin 1965|19 جوان 1965|D||Prise du pouvoir par Houari Boumediene|19 juin|
+8 Mars|8 مارس|D||Journée internationale des droits des femmes|8 mars|
+1er Mai|أول ماي|D||Journée internationale des travailleurs|1 mai|
+Martyrs|الشهداء|R||Morts de la guerre de libération|chouhada;echouhada;chahid;les martyrs;martyr|الشهداء
+Moudjahidine|المجاهدين|R||Combattants de la guerre de libération|moudjahidines;moujahidine;moudjahidin;moudjahiddine;moudjahid|المجاهدين;المجاهدون
+Indépendance|الاستقلال|R|||istiklal;istiqlal;independence|الاستقلال
+Liberté|الحرية|R|||libertee|الحرية
+Révolution|الثورة|R|||thawra;revolution algerienne;revolution|الثورة;الثورة الجزائرية
+République|الجمهورية|R|||republique algerienne|الجمهورية
+Victoire|النصر|R|||nasr;el nasr;ennasr|النصر;الانتصار
+Paix|السلام|R|||salem salam;essalam;salam|السلام;السلم
+Unité africaine|الوحدة الأفريقية|R|||unite africaine;l unite africaine|الوحدة الافريقية
+Maghreb arabe|المغرب العربي|R|||maghreb arabe;maghreb el arabi|المغرب العربي
+Armée de libération nationale (ALN)|جيش التحرير الوطني|R||Branche armée du FLN pendant la guerre de libération|aln;armee de liberation nationale;armee de liberation;djeich el tahrir;armee nationale de liberation|جيش التحرير الوطني;جيش التحرير
+Front de libération nationale (FLN)|جبهة التحرير الوطني|R||Mouvement qui a conduit la guerre de libération|fln;front de liberation nationale|جبهة التحرير الوطني;جبهة التحرير
+Armée nationale populaire (ANP)|الجيش الوطني الشعبي|R|||anp;armee nationale populaire;armee populaire nationale|الجيش الوطني الشعبي
+Émir Abdelkader|الأمير عبد القادر|P|h|Fondateur de l'État algérien moderne, chef de la résistance à la conquête (1808-1883)|emir abdelkader;amir abdelkader;al emir abdelkader;l emir abdelkader;emir aek|الامير عبد القادر
+Larbi Ben M'hidi|العربي بن مهيدي|P|h|Un des six chefs historiques du FLN, tué en détention (1923-1957)|larbi ben m hidi;ben m hidi;ben mhidi;benmhidi larbi;larbi ben mehidi;larbi ben mhedi;larbi ben mehdi;larbi ben m hedi;mohamed larbi ben m hidi;larbi mhidi|العربي بن مهيدي;بن مهيدي;محمد العربي بن مهيدي
+Colonel Amirouche|العقيد عميروش|P|h|Amirouche Aït Hamouda, colonel de l'ALN, chef de la wilaya III (1926-1959)|amirouche;amirouche ait hamouda;ait hamouda amirouche;amiroche;amirouch|عميروش;عميروش ايت حمودة;ايت حمودة عميروش;عميروش آيت حمودة
+Mohamed Khemisti|محمد خميستي|P|h|Premier ministre des Affaires étrangères de l'Algérie indépendante (1930-1963)|mohamed khemisti;khemisti;mohamed khmisti;mohamed khemissti|محمد خميستي;خميستي
+Aïssat Idir|عيسات إيدير|P|h|Premier secrétaire général de l'UGTA (1915-1959)|aissat idir;aissat iddir;aissat eidir;aissat;aissat yidir|عيسات ايدير;ايسات ايدير;عيسات يدير;عيسات اديير
+Didouche Mourad|ديدوش مراد|P|h|Un des six chefs historiques du FLN (1927-1955)|didouche mourad;didouche;didouch mourad|ديدوش مراد
+Mostefa Ben Boulaïd|مصطفى بن بولعيد|P|h|Un des six chefs historiques du FLN, chef de l'Aurès (1917-1956)|mustapha ben boulaid;ben boulaid;benboulaid mustapha;mustapha benboulaid;ben boulaid mostapha;mostefa boulaid;mustapha bouliad|مصطفى بن بولعيد;بن بولعيد
+Mohamed Boudiaf|محمد بوضياف|P|h|Un des six chefs historiques du FLN, président du Haut Comité d'État (1919-1992)|mohamed boudiaf|محمد بوضياف
+Krim Belkacem|كريم بلقاسم|P|h|Un des six chefs historiques du FLN, signataire des accords d'Évian (1922-1970)|krim belkacem|كريم بلقاسم
+Rabah Bitat|رابح بيطاط|P|h|Un des six chefs historiques du FLN (1925-2000)|rabah bitat|رابح بيطاط
+Abane Ramdane|عبان رمضان|P|h|Dirigeant du FLN, organisateur du congrès de la Soummam (1920-1957)|abane ramdane;abbane ramdane;abane ramdan;aban ramdane|عبان رمضان
+Houari Boumediene|هواري بومدين|P|h|Président de l'Algérie de 1965 à 1978|houari boumediene;boumediene;houari boumedienne;boumedienne|هواري بومدين;الهواري بومدين;هواري بو مدين
+Ahmed Ben Bella|أحمد بن بلة|P|h|Premier président de l'Algérie indépendante (1916-2012)|ahmed ben bella|احمد بن بلة
+Chadli Bendjedid|الشاذلي بن جديد|P|h|Président de l'Algérie de 1979 à 1992|chadli bendjedid;chadli ben djedid|الشاذلي بن جديد
+Ferhat Abbas|فرحات عباس|P|h|Premier président du gouvernement provisoire (GPRA) (1899-1985)|ferhat abbas;farhat abbas|فرحات عباس
+Benyoucef Benkhedda|بن يوسف بن خدة|P|h|Président du gouvernement provisoire (GPRA) en 1961 et 1962 (1920-2003)|benyoucef benkhedda;ben youcef ben khedda;benyoucef ben khedda|بن يوسف بن خدة
+Messali Hadj|مصالي الحاج|P|h|Pionnier du mouvement national algérien (1898-1974)|messali hadj;messali el hadj|مصالي الحاج
+Colonel Lotfi|العقيد لطفي|P|h|Benali Boudghène, colonel de l'ALN, chef de la wilaya V (1934-1960)|*lotfi;benali boudghene;*loutfi|*لطفي;بن علي بودغن
+Si El Haouès|سي الحواس|P|h|Ahmed Ben Abderrazak, colonel de l'ALN, chef de la wilaya VI (1923-1959)|si el haoues;si haoues;*el haoues;si houas;si elhouas|سي الحواس;*الحواس
+Zighoud Youcef|زيغود يوسف|P|h|Colonel de l'ALN, chef du Nord-Constantinois (1921-1956)|zighoud youcef;zighout youcef;zirout youcef;ziroud youcef;zighoud;zighout|زيغود يوسف;زيغوت يوسف
+Souidani Boudjemaa|سويداني بوجمعة|P|h|Un des 22 organisateurs du 1er novembre (1922-1956)|souidani boudjemaa;souidani boudjema;boudjemaa souidani;souidani boujemaa;souidani|سويداني بوجمعة
+Badji Mokhtar|باجي مختار|P|h|Un des premiers chefs tombés après le 1er novembre (1919-1954)|badji mokhtar;baji mokhtar|باجي مختار
+Benabdelmalek Ramdane|بن عبد المالك رمضان|P|h|Un des premiers chefs tombés au début de la guerre (1928-1954)|benabdelmalek ramdane;ben abdelmalek ramdane|بن عبد المالك رمضان;بن عبد المالك رمضان
+Chihani Bachir|شيحاني بشير|P|h|Adjoint de Ben Boulaïd dans l'Aurès (1929-1955)|chihani bachir;chihani|شيحاني بشير
+Abbas Laghrour|عباس لغرور|P|h|Chef de l'ALN dans l'Aurès (1926-1957)|abbas laghrour;abbes laghrour;abbas leghrour;laghrour abbas|عباس لغرور;لغرور عباس
+Taleb Abderrahmane|طالب عبد الرحمان|P|h|Chimiste de la Zone autonome d'Alger, guillotiné (1930-1958)|taleb abderrahmane;taleb abderahmane|طالب عبد الرحمان;طالب عبد الرحمن
+Taleb Larbi|الطالب العربي|P|h|Taleb Larbi Gammoudi, chef de l'ALN dans le Souf|taleb larbi;larbi taleb;taleb larbi gammoudi|الطالب العربي;الطالب العربي قمودي
+Ahmed Zabana|أحمد زبانة|P|h|Premier condamné à mort guillotiné de la guerre de libération (1926-1956)|ahmed zabana;zabana;hmida zabana;ahmed zahana;hamida zabana;h mida zabana|احمد زبانة;زبانة;زبانا احمد;أحمد زبانا
+Ali Boumendjel|علي بومنجل|P|h|Avocat, tué en détention (1919-1957)|ali boumendjel;ali boumenjel;boumendjel|علي بومنجل;بومنجل
+Ali Khodja|علي خوجة|P|h|Chef d'un commando de l'ALN (1933-1956)|ali khodja|علي خوجة
+Ali La Pointe|علي لابوانت|P|h|Ali Ammar, combattant de la bataille d'Alger (1930-1957)|ali la pointe;ali lapointe;ali ammar dit ali la pointe|علي لابوانت;علي لا بوانت
+M'hamed Bougara|امحمد بوقرة|P|h|Colonel de l'ALN, chef de la wilaya IV (1928-1959)|bougara;m hamed bougara;mohamed bougara;*bouguerra;ahmed bougara;*ahmed bouguerra;amhamed bougara;si m hamed bougara;bougara ahmed|بوقرة;امحمد بوقرة;محمد بوقرة;أحمد بوقرة;سي امحمد بوقرة
+Djilali Bounaama|الجيلالي بونعامة|P|h|Commandant de l'ALN, chef de la wilaya IV (1926-1961)|djilali bounaama;djillali bounaama|الجيلالي بونعامة;جيلالي بونعامة
+Abderrahmane Mira|عبد الرحمان ميرة|P|h|Commandant de l'ALN dans la wilaya III (1922-1959)|abderrahmane mira;abderahmane mira|عبد الرحمان ميرة;عبد الرحمن ميرة
+Mohamed Chaabani|محمد شعباني|P|h|Colonel de l'ALN, wilaya VI (1934-1964)|*chaabani;mohamed chaabani;chabani mohamed;chaabani mohamed|*شعباني;محمد شعباني
+Abdelhafid Boussouf|عبد الحفيظ بوصوف|P|h|Chef de la wilaya V, ministre du GPRA (1926-1980)|abdelhafid boussouf;boussouf abdelhafid;boussouf|عبد الحفيظ بوصوف
+Mohamed Belouizdad|محمد بلوزداد|P|h|Premier chef de l'Organisation spéciale (1924-1952)|mohamed belouizdad;belouizdad mohamed;belouizdad|محمد بلوزداد;بلوزداد;محمد بلويزداد
+Saad Dahlab|سعد دحلب|P|h|Ministre des Affaires étrangères du GPRA (1918-2000)|saad dahlab|سعد دحلب
+Mohamed Seddik Benyahia|محمد الصديق بن يحيى|P|h|Négociateur d'Évian, ministre des Affaires étrangères (1932-1982)|mohamed seddik benyahia;benyahia mohamed seddik;mohamed sedik ben yahia;mohamed seddik ben yahia|محمد الصديق بن يحي;محمد الصديق بن يحيى
+Émir Khaled|الأمير خالد|P|h|Petit-fils de l'émir Abdelkader, figure du mouvement national (1875-1936)|emir khaled;l emir khaled|الامير خالد
+Cheikh Bouamama|الشيخ بوعمامة|P|h|Chef du soulèvement du Sud-Ouest à partir de 1881|cheikh bouamama;bouamama;cheikh bouaamama|الشيخ بوعمامة;بوعمامة
+Cheikh El Mokrani|الشيخ المقراني|P|h|Chef de l'insurrection de 1871 (1815-1871)|cheikh el mokrani;el mokrani;mokrani;bachagha el mokrani|الشيخ المقراني;المقراني
+Cheikh El Haddad|الشيخ الحداد|P|h|Chef de la Rahmaniya, meneur de l'insurrection de 1871|cheikh el haddad;cheikh aheddad;cheikh haddad;cheikh belhaddad|الشيخ الحداد
+Ahmed Bey|أحمد باي|P|h|Dernier bey de Constantine, chef de la résistance dans l'Est|ahmed bey|احمد باي
+Hassiba Ben Bouali|حسيبة بن بوعلي|P|f|Combattante de la bataille d'Alger (1938-1957)|hassiba ben bouali;hassiba benbouali;ben bouali hassiba;hassiba bent bouali;benbouali|حسيبة بن بوعلي
+Malika Gaïd|مليكة قايد|P|f|Infirmière de l'ALN (1933-1957)|malika gaid;gaid malika;malika kaid|مليكة قايد;قايد مليكة;مليكة ڨايد
+Ourida Meddad|وريدة مداد|P|f|Jeune résistante d'Alger, morte sous la torture en 1957|ourida meddad;meddad ourida;ouarida meddad|وريدة مداد;مداد وريدة
+Meriem Bouattoura|مريم بوعتورة|P|f|Combattante de l'ALN (1938-1960)|meriem bouattoura;bouattoura meriem;bouatoura meryem;meriem bouatoura|مريم بوعتورة;بوعتورة مريم
+Lalla Fatma N'Soumer|لالة فاطمة نسومر|P|f|Figure de la résistance kabyle à la conquête (vers 1830-1863)|fatma n soumer;lalla fatma n soumer;fadhma n soumer;lala fatma nsoumer;lalla fadhma n soumer;fatima n soumer;lala fatima n soumer;lala fatma n soumeur;lalla f n soumer;fatma nsoumer|فاطمة نسومر;لالة فاطمة نسومر;لالا فاطمة نسومر
+Djamila Bouhired|جميلة بوحيرد|P|f|Combattante du FLN pendant la bataille d'Alger|djamila bouhired|جميلة بوحيرد
+Larbi Tebessi|العربي التبسي|P|h|Dirigeant de l'Association des oulémas, disparu en 1957|larbi tebessi;larbi tbessi;cheikh larbi tebessi;larbi et tebessi|العربي التبسي;العربي تبسي;الشيخ العربي التبسي
+Abdelhamid Ben Badis|عبد الحميد بن باديس|P|h|Réformateur, fondateur de l'Association des oulémas (1889-1940)|abdelhamid ben badis;ben badis;ibn badis;abdelhamid ibn badis;cheikh abdelhamid ben badis;cheikh ben badis;cheikh ibn badis|عبد الحميد بن باديس;بن باديس;الشيخ عبد الحميد بن باديس;الشيخ بن باديس
+Bachir El Ibrahimi|البشير الإبراهيمي|P|h|Dirigeant de l'Association des oulémas (1889-1965)|bachir el ibrahimi;bachir ibrahimi;cheikh bachir el ibrahimi;mohamed bachir el ibrahimi;cheikh el bachir el ibrahimi;el bachir el ibrahimi;cheikh el ibrahimi|البشير الابراهيمي;الشيخ البشير الابراهيمي;محمد البشير الابراهيمي;بشير الابراهيمي
+Moufdi Zakaria|مفدي زكريا|P|h|Poète, auteur de l'hymne national (1908-1977)|moufdi zakaria;mofdi zakaria;moufdi zakariya;mufdi zakaria|مفدي زكريا;مفدي زكرياء
+Mouloud Feraoun|مولود فرعون|P|h|Écrivain, assassiné par l'OAS (1913-1962)|mouloud feraoun;mouloud ferraoun;feraoun mouloud|مولود فرعون
+Kateb Yacine|كاتب ياسين|P|h|Écrivain (1929-1989)|kateb yacine|كاتب ياسين
+Ahmed Redha Houhou|أحمد رضا حوحو|P|h|Écrivain, tué en 1956|redha houhou;ahmed redha houhou;reda houhou;ahmed reda houhou;rida houhou|احمد رضا حوحو;رضا حوحو
+Frantz Fanon|فرانز فانون|P|h|Psychiatre et essayiste, membre du FLN (1925-1961)|frantz fanon;franz fanon;fanon;frantz fanoun;franc fanon|فرانز فانون;فرانتز فانون
+Maurice Audin|موريس أودان|P|h|Mathématicien, disparu après son arrestation à Alger (1932-1957)|maurice audin;audin|موريس اودان;موريس اودين
+Ernesto Che Guevara|إرنستو تشي غيفارا|P|h|Révolutionnaire argentin (1928-1967)|ernesto che guevara;che guevara;ernesto guevara;ch guevara|ارنستو تشي غيفارا;تشي غيفارا;شي غيفارا;غيفارا
+Patrice Lumumba|باتريس لومومبا|P|h|Premier ministre du Congo indépendant (1925-1961)|patrice lumumba;lumumba|باتريس لومومبا;لومومبا
+Hô Chi Minh|هو شي منه|P|h|Dirigeant vietnamien (1890-1969)|ho chi minh;hochimine|هوشي منه;هو شي منه;هوشي مينه
+Nelson Mandela|نيلسون مانديلا|P|h|Président de l'Afrique du Sud (1918-2013)|nelson mandela|نيلسون مانديلا
+Gamal Abdel Nasser|جمال عبد الناصر|P|h|Président de l'Égypte (1918-1970)|djamel abdelnasser;gamal abdel nasser;djamel abdenacer;jamal abdenasser;djamel abd ennaceur|جمال عبد الناصر
+Mohammed V|محمد الخامس|P|h|Roi du Maroc (1909-1961)|mohamed v;mohamed 5|محمد الخامس
+Louis Pasteur|لويس باستور|P|h|Chimiste et microbiologiste (1822-1895)|pasteur;louis pasteur|باستور;لويس باستور
+Victor Hugo|فيكتور هوغو|P|h|Écrivain français (1802-1885)|victor hugo|فيكتور هوغو;فيكتور هيقو;فكتور هيقو
+Ibn Khaldoun|ابن خلدون|P|h|Historien, auteur de la Muqaddima (1332-1406)|ibn khaldoun;ibn khaldoune;ben khaldoun;abderrahmane ibn khaldoun;ibn kheldoun|ابن خلدون;عبد الرحمن بن خلدون
+Ibn Sina (Avicenne)|ابن سينا|P|h|Médecin et philosophe (980-1037)|ibn sina;avicenne;ibn sinna|ابن سينا
+Ibn Rochd (Averroès)|ابن رشد|P|h|Philosophe et juriste (1126-1198)|ibn rochd;ibn rouchd;averroes|ابن رشد
+Ibn Batouta|ابن بطوطة|P|h|Voyageur et géographe (1304-vers 1369)|ibn batouta;ibn battouta;ibn batouta|ابن بطوطة
+Tarik Ibn Ziad|طارق بن زياد|P|h|Chef de la traversée vers l'Andalousie en 711|tarik ibn ziad;tarek ibn ziad;tariq ibn ziyad;tarik ibn ziyad;tarik ben ziad;tarek ben ziad|طارق بن زياد
+Okba Ibn Nafaa|عقبة بن نافع|P|h|Général arabe, fondateur de Kairouan (VIIe siècle)|okba ibn nafaa;okba ibn nafa;okba ibn nafee;okba ben nafaa;okba|عقبة بن نافع;عقبة ابن نافع
+Khaled Ibn El Walid|خالد بن الوليد|P|h|Compagnon du Prophète, chef militaire (VIIe siècle)|khaled ibn el walid;khalid ibn el walid;khaled ibn el oualid;khaled ben el oualid;khaled ben walid;khaled ibn walid|خالد بن الوليد
+Omar Ibn El Khattab|عمر بن الخطاب|P|h|Deuxième calife de l'islam|omar ibn el khattab;omar ibn khattab;omar ben el khattab;omar ben khattab;omar ibnou el khattab|عمر بن الخطاب
+Salah Eddine El Ayoubi (Saladin)|صلاح الدين الأيوبي|P|h|Sultan, reprend Jérusalem en 1187|salah eddine el ayoubi;salah eddine ayoubi;salah el dine el ayoubi;salah eddine|صلاح الدين الايوبي
+Jugurtha|يوغرطة|P|h|Roi de Numidie, adversaire de Rome|jugurtha;yougourtha;youghourta;yugurthen|يوغرطة
+Massinissa|ماسينيسا|P|h|Premier roi de la Numidie unifiée|massinissa;massinisa;masinissa|ماسينيسا
+Sidi Yahia|سيدي يحيى|L||Nom de lieu et de mausolée|sidi yahia|سيدي يحي;سيدي يحيى
+Palestine|فلسطين|L|||palestine;falastine|فلسطين
+Jérusalem (El Qods)|القدس|L|||el qods;jerusalem;el kods;al qods;alqods;elqods;al quds;el quds;qods|القدس;القدس الشريف
+La Mecque|مكة|L|||la mecque;mekka;makka;mecque|مكة;مكة المكرمة
+Tripoli|طرابلس|L|||tripoli;tarablos|طرابلس
+Tunis|تونس|L|||tunis;tunisie|تونس
+Dubaï|دبي|L|||dubai;doubai|دبي
+Soummam|الصومام|L||Vallée de Kabylie, congrès du FLN d'août 1956|soummam;soumam;soummame;congres de la soummam|الصومام;مؤتمر الصومام
+Aurès|الأوراس|L|||aures;les aures;awras|الاوراس;أوراس
+Ouarsenis|الونشريس|L|||ouarsenis|الونشريس
+Djurdjura|جرجرة|L|||djurdjura|جرجرة
+Tassili|الطاسيلي|L|||tassili;el tassili;tassili n ajjer|الطاسيلي;طاسيلي
+Saoura|الساورة|L|||saoura;sawra;la route de la saoura;de la saoura|الساورة
+Aéroport|المطار|E|||aeroport;airport;l aeroport|المطار
+Université|الجامعة|E|||universite;university|الجامعة
+Mosquée|المسجد|E|||mosquee;mosque;la mosquee|المسجد;الجامع
+Port|الميناء|E|||port;du port|الميناء
+Gare|المحطة|E|||gare;la gare|المحطة;محطة القطار
+Stade|الملعب|E|||stade;du stade|الملعب
+École|المدرسة|E|||ecole;ecoles|المدرسة;المدارس
+Cimetière|المقبرة|E|||cimetiere|المقبرة
+Marché|السوق|E|||marche;souk|السوق
+Hôpital|المستشفى|E|||hopital;hospital|المستشفى
+Jardins|الحدائق|N|||jardins;jardin|الحدائق;الحديقة
+Palmiers|النخيل|N|||palmiers;nakhil|النخيل
+Oliviers|الزيتون|N|||oliviers;zitoune;olivier|الزيتون
+Pins|الصنوبر|N|||pins;les pins|الصنوبر
+Oasis|الواحات|N|||oasis;des oasis;l oasis|الواحات;الواحة
+Corniche|الكورنيش|N|||corniche;la corniche|الكورنيش
+Front de mer|واجهة البحر|N|||front de mer|واجهة البحر;الواجهة البحرية
