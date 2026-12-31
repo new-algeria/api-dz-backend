@@ -57,7 +57,7 @@ const COLONNES_FICHE = `
 
 /**
  * Colonnes ajoutées par des migrations récentes : `illustration_url` (20261025000009), `diffusion_restreinte`
- * et `licence_manuelle` (20261031000011), `mise_en_avant` et `publication_prevue` (20270127000097). Tant qu'une migration n'est pas appliquée, on relance la requête
+ * et `licence_manuelle` (20261031000011), `mise_en_avant` et `publication_prevue` (20270128000098). Tant qu'une migration n'est pas appliquée, on relance la requête
  * sans la colonne inconnue (code Postgres 42703) au lieu de casser l'API ; elle vaut alors sa valeur par défaut.
  * Même principe pour la source et la licence des fichiers (`SOURCE_FICHIERS`, relation absente : PGRST200).
  */
