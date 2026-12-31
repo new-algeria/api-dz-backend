@@ -68,6 +68,8 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   "arrets-et-lignes-de-bus-d-alger",
   // Même chose pour les transports d'Oran.
   "arrets-et-lignes-de-transport-d-oran",
+  // Noms de rues déjà saisis sur OpenStreetMap : très inégal d'une wilaya à l'autre, et un nom n'est pas un lieu.
+  "noms-de-rues",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */

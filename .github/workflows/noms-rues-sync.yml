@@ -1,0 +1,88 @@
+# Synchronisation « Les noms de rues de l'Algérie » (OpenStreetMap par Overture Maps, ODbL) → data-dz (scripts/noms-rues).
+# Passe chaque mois, mais ne travaille qu'à l'échéance réglée dans l'administration du site (/admin/sync, ligne
+# « noms-rues » : 30 jours par défaut). Un passage lit à distance les voies du pays (jamais Overpass) et regroupe les
+# noms en une à deux minutes, publie une nouvelle version seulement si un fichier a changé et dépose son rapport.
+#
+# Secrets du dépôt : API_URL, CLE_SYNCHRO (aucune clé pour les sources).
+name: Synchro noms de rues
+
+on:
+  schedule:
+    - cron: "53 5 16 * *"
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : tout calculer et rapporter, ne rien publier"
+        type: boolean
+        default: true
+      forcer:
+        description: "Forcer : ignorer l'échéance"
+        type: boolean
+        default: false
+
+concurrency:
+  group: noms-rues-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  synchro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      CLE_SYNCHRO: ${{ secrets.CLE_SYNCHRO }}
+      SYNCHRO_ESSAI: ${{ inputs.essai }}
+      SYNCHRO_FORCER: ${{ inputs.forcer }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Début de l'exécution
+        run: echo "SYNCHRO_DEBUT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Échéance
+        id: echeance
+        run: npx tsx scripts/noms-rues/publier.ts --verifier
+
+      - uses: actions/setup-python@v5
+        if: steps.echeance.outputs.a_faire == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/noms-rues/requirements.txt
+
+      - name: Calculer
+        id: calcul
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: |
+          pip install -q -r scripts/noms-rues/requirements.txt
+          python -m unittest discover -s scripts/noms-rues
+          python scripts/noms-rues/calculer.py --cache "$RUNNER_TEMP/noms-rues/cache" --sortie "$RUNNER_TEMP/noms-rues/sortie"
+
+      - name: Publier et rapporter
+        if: steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/noms-rues/publier.ts --sortie "$RUNNER_TEMP/noms-rues/sortie"
+
+      # Seulement le rapport (des totaux) : le dépôt est public, et ses artifacts sont téléchargeables par tout compte GitHub.
+      # Les fichiers calculés ne vont que dans le stockage privé, par l'API.
+      - name: Conserver le rapport
+        if: always() && steps.calcul.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: noms-rues-rapport
+          path: ${{ runner.temp }}/noms-rues/sortie/rapport.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Rapporter l'échec
+        if: failure() && steps.echeance.outputs.a_faire == 'true'
+        run: npx tsx scripts/noms-rues/publier.ts --echec "Échec de la GitHub Action (étape « ${{ steps.calcul.outcome == 'failure' && 'Calculer' || 'Publier' }} »), voir ses journaux."
