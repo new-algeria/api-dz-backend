@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   ALGERIE,
-  BAREME,
   communeDuPoint,
   contoursCommunes,
   croiser,
@@ -13,6 +12,7 @@ import {
   noter,
   POINTS_MAX_PAR_APPEL,
   regrouperDepots,
+  resumerCarte,
   type Cadre,
   type SignalementTwiza,
 } from "../src/lib/twiza.js";
@@ -23,7 +23,6 @@ const depot = (id: string, lng: number, lat: number, autres: Partial<Signalement
   lng,
   lat,
   clusterCount: 1,
-  severity: 2,
   confirmationsCount: 0,
   capturedAt: "2026-12-01T10:00:00.000+00:00",
   cleanupStatus: "open",
@@ -91,14 +90,14 @@ describe("feux", () => {
 });
 
 describe("priorité", () => {
-  it("donne 100 au plus, et la priorité haute à un grand dépôt collé à une école dans une zone à feux", () => {
-    expect(noter({ taille: 3, ecole_m: 50, sante_m: 100, plage_m: 100, feu: "fort", point_chaud: true })).toEqual({ score: 100, priorite: "haute" });
-    expect(noter({ taille: 3, ecole_m: 80, sante_m: null, plage_m: null, feu: "fort", point_chaud: false }).priorite).toBe("haute");
-    expect(noter({ taille: 1, ecole_m: null, sante_m: null, plage_m: null, feu: null, point_chaud: false })).toEqual({ score: BAREME.taille[1], priorite: "normale" });
+  it("donne 100 au plus, et la priorité haute à un dépôt collé à une école dans une zone à feux", () => {
+    expect(noter({ ecole_m: 50, sante_m: 100, plage_m: 100, feu: "fort", point_chaud: true })).toEqual({ score: 100, priorite: "haute" });
+    expect(noter({ ecole_m: 80, sante_m: null, plage_m: null, feu: "fort", point_chaud: false }).priorite).toBe("haute");
+    expect(noter({ ecole_m: null, sante_m: null, plage_m: null, feu: null, point_chaud: false })).toEqual({ score: 0, priorite: "normale" });
   });
 
   it("baisse avec la distance de l'école", () => {
-    const note = (ecole_m: number | null) => noter({ taille: 2, ecole_m, sante_m: null, plage_m: null, feu: null, point_chaud: false }).score;
+    const note = (ecole_m: number | null) => noter({ ecole_m, sante_m: null, plage_m: null, feu: null, point_chaud: false }).score;
     expect(note(100)).toBeGreaterThan(note(101));
     expect(note(200)).toBeGreaterThan(note(201));
     expect(note(500)).toBeGreaterThan(note(501));
@@ -110,7 +109,7 @@ describe("croisement", () => {
   it("regroupe les signalements d'un même dépôt et ignore ceux déjà nettoyés", () => {
     const depots = regrouperDepots([
       depot("a", 0.5, 35.5, { confirmationsCount: 1 }),
-      depot("b", 0.50001, 35.5, { severity: 3, confirmationsCount: 2 }),
+      depot("b", 0.50001, 35.5, { confirmationsCount: 2, capturedAt: "2026-12-05T10:00:00.000+00:00" }),
       depot("c", 0.51, 35.5),
       depot("d", 0.6, 35.5, { cleanupStatus: "cleaned" }),
     ]);
@@ -131,5 +130,15 @@ describe("croisement", () => {
   it("laisse de côté un point hors d'Algérie", () => {
     expect(communeDuPoint(communes, 5, 35.5)).toBeNull();
     expect(croiser([depot("ailleurs", 5, 35.5)], vide)).toEqual([]);
+  });
+
+  it("se passe de la « sévérité » de Twiza, que Twiza pense retirer", async () => {
+    const [point] = await lireSignalements(async () => [{ ...depot("a", 3, 36), severity: 3 }]);
+    expect(point).not.toHaveProperty("severity");
+  });
+
+  it("résume la carte en trois chiffres", () => {
+    const points = croiser([depot("a", 0.5, 35.5), depot("b", 0.7, 35.5)], { ...vide, ecoles: [{ lon: 0.5005, lat: 35.5, nom: "École A", nom_ar: null }], feux: new Map([["31", { niveau: "fort" as const, ha_par_an: 10 }]]) });
+    expect(resumerCarte({ lu_le: "2026-12-31T00:00:00.000Z", periode_feux: { debut: 2001, fin: 2025 }, points })).toEqual({ lu_le: "2026-12-31T00:00:00.000Z", depots: 2, priorite_haute: 1, wilayas: 1 });
   });
 });

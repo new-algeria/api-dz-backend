@@ -15,7 +15,7 @@ import { budgetPublic, questionsRepondues } from "../lib/djazai/budget.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
 import { cleModele3D, FORMATS_NATIFS, lienPaquetComplet, lienTelechargement } from "../lib/fichiers.js";
 import { lireTuile, NOM_TUILE, typeTuile } from "../lib/modele-3d.js";
-import { chargerCarteTwiza } from "../lib/twiza.js";
+import { chargerCarteTwiza, resumerCarte } from "../lib/twiza.js";
 import { chargerChiffresWilayas, codeWilaya, rangDe } from "../lib/wilayas.js";
 import { langueApercu, pageIntrouvable, pagePartage, type FicheApercu } from "../lib/partage.js";
 import { limiteDebit } from "../middleware/limite-debit.js";
@@ -443,7 +443,6 @@ const DepotTwiza = z
   .object({
     lon: z.number(),
     lat: z.number(),
-    taille: z.union([z.literal(1), z.literal(2), z.literal(3)]).openapi({ description: "Taille donnée sur Twiza : 1 petit, 2 moyen, 3 grand dépôt" }),
     signale_le: z.string().nullable(),
     signalements: z.number().int().openapi({ description: "Signalements du même dépôt (moins de 25 m)" }),
     confirmations: z.number().int(),
@@ -479,6 +478,24 @@ routesPubliques.openapi(
     const carte = await chargerCarteTwiza();
     mettreEnCache(c, "donnees");
     return c.json(carte, 200);
+  }
+);
+
+routesPubliques.openapi(
+  createRoute({
+    method: "get",
+    path: "/v1/cleanup-map/summary",
+    tags: ["Référentiels"],
+    summary: "Dépôts sauvages signalés sur Twiza : les chiffres clés",
+    responses: {
+      ...json(z.object({ lu_le: z.string(), depots: z.number().int(), priorite_haute: z.number().int(), wilayas: z.number().int() }), "Nombre de dépôts, de priorités hautes et de wilayas"),
+      ...reponsesErreur(429, 503),
+    },
+  }),
+  async (c) => {
+    const resume = resumerCarte(await chargerCarteTwiza());
+    mettreEnCache(c, "donnees");
+    return c.json(resume, 200);
   }
 );
 

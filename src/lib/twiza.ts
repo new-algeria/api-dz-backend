@@ -16,11 +16,11 @@ import { codeWilaya, positionDe } from "./wilayas.js";
 
 // ---------------------------------------------------------------- Fonctions pures (testées)
 
+/** La « sévérité » de Twiza n'est pas lue : Twiza la juge peu fiable (laissée sur « moyenne » par défaut) et pense la retirer. */
 const Signalement = z.object({
   lng: z.number(),
   lat: z.number(),
   clusterCount: z.number().nullish(),
-  severity: z.number().int().min(1).max(3),
   id: z.string().nullish(),
   confirmationsCount: z.number().nullish(),
   capturedAt: z.string().nullish(),
@@ -155,7 +155,6 @@ export function feuxParWilaya(brut: unknown, surfaces: Map<string, number>): { f
 
 export type Priorite = "haute" | "moyenne" | "normale";
 export interface Raisons {
-  taille: 1 | 2 | 3;
   ecole_m: number | null;
   sante_m: number | null;
   plage_m: number | null;
@@ -165,11 +164,10 @@ export interface Raisons {
 
 /** Points de chaque critère. Le total est sur 100 ; la page affiche ce même barème, à changer des deux côtés. */
 export const BAREME = {
-  ecole: [[100, 40], [200, 32], [500, 15]],
-  sante: [[200, 12], [500, 6]],
-  plage: [[500, 8]],
-  taille: { 1: 5, 2: 12, 3: 20 },
-  feu: { fort: 15, moyen: 8, faible: 0 },
+  ecole: [[100, 50], [200, 40], [500, 20]],
+  sante: [[200, 15], [500, 8]],
+  plage: [[500, 10]],
+  feu: { fort: 20, moyen: 10, faible: 0 },
   point_chaud: 5,
 } as const;
 export const SEUILS_PRIORITE = { haute: 60, moyenne: 40 } as const;
@@ -182,7 +180,6 @@ export function noter(r: Raisons): { score: number; priorite: Priorite } {
     paliers(r.ecole_m, BAREME.ecole) +
     paliers(r.sante_m, BAREME.sante) +
     paliers(r.plage_m, BAREME.plage) +
-    BAREME.taille[r.taille] +
     (r.feu ? BAREME.feu[r.feu] : 0) +
     (r.point_chaud ? BAREME.point_chaud : 0);
   return { score, priorite: score >= SEUILS_PRIORITE.haute ? "haute" : score >= SEUILS_PRIORITE.moyenne ? "moyenne" : "normale" };
@@ -244,7 +241,7 @@ export const communeDuPoint = (communes: ContourCommune[], x: number, y: number)
 const RAYON_MEME_DEPOT_M = 25;
 
 export interface Depot {
-  /** Signalement le plus gros, puis le plus récent : c'est lui qui donne la position, la taille et la date. */
+  /** Signalement le plus récent : c'est lui qui donne la position et la date. */
   principal: SignalementTwiza;
   nombre: number;
   confirmations: number;
@@ -255,7 +252,7 @@ export interface Depot {
 export function regrouperDepots(signalements: SignalementTwiza[]): Depot[] {
   const ouverts = signalements
     .filter((s) => ["open", "scheduled"].includes(s.cleanupStatus ?? "open"))
-    .sort((a, b) => b.severity - a.severity || (b.capturedAt ?? "").localeCompare(a.capturedAt ?? ""));
+    .sort((a, b) => (b.capturedAt ?? "").localeCompare(a.capturedAt ?? ""));
   const cases = new Map<string, Depot[]>();
   const depots: Depot[] = [];
   const pas = 0.001;
@@ -292,7 +289,6 @@ export interface DonneesCroisees {
 export interface PointCarte {
   lon: number;
   lat: number;
-  taille: 1 | 2 | 3;
   signale_le: string | null;
   /** Signalements du même dépôt (moins de 25 m). */
   signalements: number;
@@ -327,11 +323,9 @@ export function croiser(signalements: SignalementTwiza[], donnees: DonneesCroise
       const prochesEcoles = ecoles.proches(s.lng, s.lat, RAYON_ECOLE_M);
       const [prochSante] = sante.proches(s.lng, s.lat, 500);
       const [prochPlage] = plages.proches(s.lng, s.lat, 500);
-      const taille = s.severity as 1 | 2 | 3;
       const feu = donnees.feux.get(commune.code_wilaya) ?? null;
       const pointChaud = chauds.proches(s.lng, s.lat, 1500).length > 0;
       const note = noter({
-        taille,
         ecole_m: prochesEcoles[0]?.distance ?? null,
         sante_m: prochSante?.distance ?? null,
         plage_m: prochPlage?.distance ?? null,
@@ -343,7 +337,6 @@ export function croiser(signalements: SignalementTwiza[], donnees: DonneesCroise
         {
           lon: cinqDecimales(s.lng),
           lat: cinqDecimales(s.lat),
-          taille,
           signale_le: s.capturedAt && !Number.isNaN(Date.parse(s.capturedAt)) ? new Date(s.capturedAt).toISOString().slice(0, 10) : null,
           signalements: nombre,
           confirmations,
@@ -359,7 +352,7 @@ export function croiser(signalements: SignalementTwiza[], donnees: DonneesCroise
         },
       ];
     })
-    .sort((a, b) => b.score - a.score || b.confirmations - a.confirmations || (b.signale_le ?? "").localeCompare(a.signale_le ?? ""));
+    .sort((a, b) => b.score - a.score || b.signalements + b.confirmations - a.signalements - a.confirmations || (b.signale_le ?? "").localeCompare(a.signale_le ?? ""));
 }
 
 // ---------------------------------------------------------------- Lecture et rangement
@@ -464,3 +457,11 @@ export async function chargerCarteTwiza(): Promise<CarteTwiza> {
   });
   return enCours;
 }
+
+/** Trois chiffres pour la carte de l'accueil et l'en-tête de la page, sans télécharger tous les points. */
+export const resumerCarte = ({ lu_le, points }: CarteTwiza) => ({
+  lu_le,
+  depots: points.length,
+  priorite_haute: points.filter((p) => p.priorite === "haute").length,
+  wilayas: new Set(points.flatMap((p) => (p.wilaya ? [p.wilaya.code] : []))).size,
+});
