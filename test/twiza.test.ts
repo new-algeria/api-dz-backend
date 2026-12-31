@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { lireTable } from "../src/lib/conversion.js";
 import {
   ALGERIE,
   communeDuPoint,
@@ -70,12 +71,28 @@ describe("proximité", () => {
   });
 
   it("écarte les positions approximatives : la distance serait fausse", () => {
-    const lieux = lieuxPrecis([
+    const lieux = lieuxPrecis({ geometries: null, lignes: [
       { name_fr: "École A", lat: 35.5, lng: 0.5, geo_precision: "exact" },
       { name_fr: "Centre de la commune", lat: 35.5, lng: 0.5, geo_precision: "approximate" },
       { name: "Doublon", lat: 35.5, lng: 0.5, doublon_probable: "node/1" },
-    ]);
+    ] });
     expect(lieux.map((l) => l.nom)).toEqual(["École A"]);
+  });
+
+  it("lit la position d'un GeoJSON, comme celui des plages", () => {
+    const plages = lireTable(
+      JSON.stringify({
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", geometry: { type: "Point", coordinates: [0.5, 35.5] }, properties: { nom_affiche: "Plage A" } },
+          { type: "Feature", geometry: { type: "Point", coordinates: [0.6, 35.5] }, properties: { nom_affiche: "Plage B" } },
+        ],
+      }),
+      "geojson"
+    );
+    expect(lieuxPrecis(plages, (l) => l.nom_affiche === "Plage B")).toEqual([{ lon: 0.6, lat: 35.5, nom: "Plage B", nom_ar: null }]);
+    const [point] = croiser([depot("a", 0.5, 35.501)], { ...vide, plages: lieuxPrecis(plages) });
+    expect(point).toMatchObject({ plage: { nom: "Plage A", distance_m: 110 }, score: 10 });
   });
 });
 
