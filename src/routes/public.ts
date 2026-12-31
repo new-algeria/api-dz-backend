@@ -15,6 +15,7 @@ import { budgetPublic, questionsRepondues } from "../lib/djazai/budget.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
 import { cleModele3D, FORMATS_NATIFS, lienPaquetComplet, lienTelechargement } from "../lib/fichiers.js";
 import { lireTuile, NOM_TUILE, typeTuile } from "../lib/modele-3d.js";
+import { chargerCarteTwiza, resumerCarte } from "../lib/twiza.js";
 import { chargerChiffresWilayas, codeWilaya, rangDe } from "../lib/wilayas.js";
 import { langueApercu, pageIntrouvable, pagePartage, type FicheApercu } from "../lib/partage.js";
 import { limiteDebit } from "../middleware/limite-debit.js";
@@ -434,6 +435,69 @@ const EnteteChiffres = {
   complet: z.boolean().openapi({ description: "Faux si le calcul n'a pas pu lire toutes les données à temps (réessayez dans une minute)" }),
   population_source: z.object({ slug: z.string(), annee: z.number().int().nullable() }).nullable(),
 };
+
+// ---------------------------------------------------------------- Carte « Où nettoyer en premier ? » (Twiza)
+
+const Proche = { nom: z.string().nullable(), distance_m: z.number().int() };
+const DepotTwiza = z
+  .object({
+    lon: z.number(),
+    lat: z.number(),
+    signale_le: z.string().nullable(),
+    signalements: z.number().int().openapi({ description: "Signalements du même dépôt (moins de 25 m)" }),
+    confirmations: z.number().int(),
+    action_prevue: z.boolean(),
+    score: z.number().int().openapi({ description: "Priorité calculée par data-dz, sur 100" }),
+    priorite: z.enum(["haute", "moyenne", "normale"]),
+    ecole: z.object({ ...Proche, nom_ar: z.string().nullable(), lon: z.number(), lat: z.number(), nombre_500m: z.number().int() }).nullable(),
+    sante: z.object({ ...Proche, nom_ar: z.string().nullable() }).nullable(),
+    plage: z.object(Proche).nullable(),
+    feu: z.object({ niveau: z.enum(["fort", "moyen", "faible"]), ha_par_an: z.number().int() }).nullable().openapi({ description: "Surfaces brûlées dans la wilaya, en moyenne par an" }),
+    point_chaud: z.boolean(),
+    commune: z.object({ nom: z.string(), nom_ar: z.string().nullable(), population: z.number().nullable() }).nullable(),
+    wilaya: z.object({ code: z.string(), nom: z.string(), nom_ar: z.string().nullable() }).nullable(),
+  })
+  .openapi("DepotTwiza");
+
+routesPubliques.openapi(
+  createRoute({
+    method: "get",
+    path: "/v1/cleanup-map",
+    tags: ["Référentiels"],
+    summary: "Dépôts sauvages à nettoyer en premier (Twiza)",
+    description:
+      "Dépôts signalés sur Twiza (https://www.twiza.dz), croisés avec les écoles, les établissements de santé, les plages et les surfaces brûlées de data-dz. " +
+      "Alimente la carte https://data-dz.com/cleanup. **Les signalements appartiennent à Twiza et n'ont pas de licence ouverte** : adressez-vous à Twiza pour les réutiliser. " +
+      "Le score est une proposition de data-dz, pas une mesure de danger.",
+    responses: {
+      ...json(z.object({ lu_le: z.string(), periode_feux: z.object({ debut: z.number().int(), fin: z.number().int() }), points: z.array(DepotTwiza) }), "Dépôts, du plus au moins prioritaire"),
+      ...reponsesErreur(429, 503),
+    },
+  }),
+  async (c) => {
+    const carte = await chargerCarteTwiza();
+    mettreEnCache(c, "donnees");
+    return c.json(carte, 200);
+  }
+);
+
+routesPubliques.openapi(
+  createRoute({
+    method: "get",
+    path: "/v1/cleanup-map/summary",
+    tags: ["Référentiels"],
+    summary: "Dépôts sauvages signalés sur Twiza : les chiffres clés",
+    responses: {
+      ...json(z.object({ lu_le: z.string(), depots: z.number().int(), priorite_haute: z.number().int(), wilayas: z.number().int() }), "Nombre de dépôts, de priorités hautes et de wilayas"),
+      ...reponsesErreur(429, 503),
+    },
+  }),
+  async (c) => {
+    const resume = resumerCarte(await chargerCarteTwiza());
+    mettreEnCache(c, "donnees");
+    return c.json(resume, 200);
+  }
+);
 
 routesPubliques.openapi(
   createRoute({
