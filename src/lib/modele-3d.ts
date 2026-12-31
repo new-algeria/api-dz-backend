@@ -18,6 +18,11 @@ export interface EntreeZip {
   methode: number;
 }
 
+/** Fichiers lisibles un par un dans un modèle : description, tuiles de bâtiments, et sol dessiné par le site (teinte et tracés). */
+export const NOM_TUILE = /^[A-Za-z0-9_-]{1,80}\.(json|glb|webp)$/;
+const TYPES_TUILE: Record<string, string> = { json: "application/json", glb: "model/gltf-binary", webp: "image/webp" };
+export const typeTuile = (nom: string): string => TYPES_TUILE[nom.slice(nom.lastIndexOf(".") + 1)] ?? "application/octet-stream";
+
 type Lecteur = (cle: string, plage: string) => Promise<Uint8Array | null>;
 
 const FIN_ZIP = 0x06054b50;

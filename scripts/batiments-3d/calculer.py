@@ -18,6 +18,7 @@ import pandas as pd
 from rasterio.errors import NotGeoreferencedWarning
 
 import maquette
+import sol
 import tuiles
 from collecter import CONFIANCE_MIN, ECART_MAX_M, SATELLITE_BATIMENTS_MIN, SATELLITE_ECART_MAX_M, VILLES, collecter
 from hauteurs import SEUIL_PRESENCE, enrichir
@@ -25,6 +26,7 @@ from hauteurs import SEUIL_PRESENCE, enrichir
 HAUTEUR_IMMEUBLE_M = 19
 """Environ six étages et plus."""
 CREDIT = "Google Open Buildings v3 et 2.5D Temporal (ODbL 1.0) ; calcul data-dz"
+CREDIT_SOL = f"couleurs : contient des données Copernicus Sentinel modifiées ({sol.ANNEE_IMAGES}) ; sol : © contributeurs OpenStreetMap (ODbL)"
 
 
 def arrondi(valeur: float, decimales: int = 1) -> float | None:
@@ -49,18 +51,21 @@ def calculer(villes: list[str], annee: int, cache: Path, sortie: Path, controle:
     for code in villes:
         resultat = collecter(code, cache)
         batiments = enrichir(resultat.empreintes, annee, cache).rename(columns={"area_in_meters": "surface_m2"})
-        modele = tuiles.construire(batiments, sortie / f"modele-3d-{code}.3tz", CREDIT)
+        image = sol.preparer(code, batiments)
+        batiments[["toit_r", "toit_v", "toit_b"]] = sol.couleurs_toits(batiments, image)
+        modele = tuiles.construire(batiments, sortie / f"modele-3d-{code}.3tz", f"{CREDIT} ; {CREDIT_SOL}",
+                                   sol=lambda archive: sol.ecrire_sol(code, batiments, image, cache, archive))
         centre = maquette.construire(batiments, code, VILLES[code].nom, annee, sortie / f"centre-{code}.glb", CREDIT)
         octets += [modele["octets"], centre["octets"]]
         resumes.append({
             "code": code, "ville": VILLES[code].nom, **resumer(batiments), "surface_km2": arrondi(resultat.contours.area.sum() / 1e6, 0),
             "satellites": resultat.contours.loc[resultat.contours["zone"] == "satellite", "nom"].tolist(),
-            "tuiles": modele["tuiles"], "centre_batiments": centre["batiments"],
+            "tuiles": modele["tuiles"], "tuiles_sol": modele["sol"]["tuiles"], "octets_modele": modele["octets"], "centre_batiments": centre["batiments"],
         })
         if controle:
             batiments[["hauteur_m", "surface_m2", "geometry"]].to_crs(4326).to_parquet(sortie / f"controle-{code}.parquet", index=False)
         print(f"{VILLES[code].nom} : {resumes[-1]}", flush=True)
-        del resultat, batiments
+        del resultat, batiments, image
         gc.collect()
 
     rapport = {
@@ -68,7 +73,7 @@ def calculer(villes: list[str], annee: int, cache: Path, sortie: Path, controle:
         "satellite_batiments_min": SATELLITE_BATIMENTS_MIN, "satellite_ecart_max_m": SATELLITE_ECART_MAX_M,
         "batiments": sum(v["batiments"] for v in resumes), "villes": resumes, "octets_max": max(octets),
         "centre_cote_m": maquette.COTE_M, "echelle_impression": maquette.ECHELLE_IMPRESSION,
-        "nb_lignes": {},
+        "annee_couleurs": sol.ANNEE_IMAGES, "nb_lignes": {},
     }
     (sortie / "rapport.json").write_text(json.dumps(rapport, ensure_ascii=False, indent=1), "utf-8")
     return rapport

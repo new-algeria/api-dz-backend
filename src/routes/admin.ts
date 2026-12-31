@@ -28,7 +28,7 @@ import { supabaseAdmin } from "../lib/supabase.js";
 import { publierProposition } from "../lib/propositions.js";
 import { ErreurApi } from "../lib/erreurs.js";
 import { cleModele3D, ficheApercu } from "../lib/fichiers.js";
-import { lireTuile } from "../lib/modele-3d.js";
+import { lireTuile, NOM_TUILE, typeTuile } from "../lib/modele-3d.js";
 import { chargerSynchro, DECLENCHEURS, enregistrerExecution, listerSynchros, modifierSynchro, STATUTS_EXECUTION } from "../lib/synchro.js";
 import {
   classerTag,
@@ -433,13 +433,13 @@ routesAdmin.openapi(
       params: ParamsSlug.extend({
         file: NomFichier.openapi({ param: { name: "file", in: "path" } }),
         version: z.string().regex(/^[0-9a-f]{16}$/),
-        tile: z.string().regex(/^[A-Za-z0-9_-]{1,80}\.(json|glb)$/),
+        tile: z.string().regex(NOM_TUILE),
       }),
     },
     responses: {
       200: {
-        description: "tileset.json ou tuile glTF binaire",
-        content: { "application/json": { schema: z.looseObject({}) }, "model/gltf-binary": { schema: z.string().openapi({ format: "binary" }) } },
+        description: "tileset.json, tuile glTF binaire ou morceau du sol",
+        content: { "application/json": { schema: z.looseObject({}) }, "model/gltf-binary": { schema: z.string().openapi({ format: "binary" }) }, "image/webp": { schema: z.string().openapi({ format: "binary" }) } },
       },
       ...reponsesErreur(401, 403, 404, 413),
     },
@@ -448,7 +448,7 @@ routesAdmin.openapi(
     const { slug, file, version, tile } = c.req.valid("param");
     const accepteGzip = /\bgzip\b/.test(c.req.header("accept-encoding") ?? "");
     const { corps, gzip } = await lireTuile(await cleModele3D(slug, file, version, true), tile, accepteGzip);
-    c.header("Content-Type", tile.endsWith(".json") ? "application/json" : "model/gltf-binary");
+    c.header("Content-Type", typeTuile(tile));
     c.header("Vary", "Accept-Encoding");
     if (gzip) c.header("Content-Encoding", "gzip");
     return c.body(corps as Uint8Array<ArrayBuffer>) as never;

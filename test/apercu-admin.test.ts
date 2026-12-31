@@ -45,7 +45,8 @@ vi.mock("../src/lib/r2.js", async (original) => ({
   infosObjet: async () => ({ taille: 9 }),
   lireObjet: async () => new Response(JSON.stringify([{ nom: "Oran", n: 2 }, { nom: "Alger", n: 1 }])),
 }));
-vi.mock("../src/lib/modele-3d.js", () => ({
+vi.mock("../src/lib/modele-3d.js", async (original) => ({
+  ...(await original<typeof import("../src/lib/modele-3d.js")>()),
   lireTuile: async (_cle: string, tuile: string) => ({ corps: new TextEncoder().encode(tuile), gzip: false }),
 }));
 

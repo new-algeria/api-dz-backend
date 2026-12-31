@@ -1,5 +1,6 @@
 """Tests du pipeline des bâtiments 3D, sans téléchargement : agglomération, hauteurs, identifiants et modèle 3D."""
 import hashlib
+import io
 import json
 import struct
 import tempfile
@@ -11,13 +12,16 @@ from unittest import mock
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from shapely.geometry import Polygon, box
+import shapely
+from PIL import Image
+from shapely.geometry import LineString, Polygon, box
 
 import calculer
 import collecter
 import formats
 import hauteurs
 import maquette
+import sol
 import tuiles
 from hauteurs import statistiques_par_batiment, statistiques_pixels
 
@@ -203,6 +207,89 @@ class TestModele3D(unittest.TestCase):
         np.testing.assert_allclose(m[:3, 3], tuiles.geocentrique(np.array([3.06]), np.array([36.75]))[0])
 
 
+    def test_facades_et_couleurs(self):
+        carre = np.array([[0, 0, 0], [10, 0, 0], [10, 2, 0], [0, 2, 0]], float)
+        r = tuiles.facades([carre], 16)
+        self.assertEqual(len(r), len(tuiles.volume([carre], 16)[0]))
+        # 10 m : trois travées, cinq étages ; 2 m : mur sans fenêtre ; toit : (0, 0).
+        self.assertEqual(r[:4].tolist(), [[0, 0], [3, 0], [3, 5], [0, 5]])
+        self.assertEqual(r[4:8].tolist(), [[0, 0], [0, 0], [0, 5], [0, 5]])
+        self.assertFalse(r[16:].any())
+        self.assertFalse(tuiles.facades([carre], 0)[:, 0].any())  # hauteur inconnue : aucune fenêtre
+
+        p, t, k = tuiles.volume([carre], 16)
+        commun = (p, t, k, np.zeros(len(p)), np.array([16.0]), np.array([20.0]), ["A"])
+        glb = tuiles.ecrire_glb(*commun, couleurs=np.array([[200, 120, 90]]), reperes=r)
+        taille = struct.unpack("<I", glb[12:16])[0]
+        scene, donnees = json.loads(glb[20:20 + taille]), glb[28 + taille:]
+        self.assertEqual(scene["accessors"][scene["meshes"][0]["primitives"][0]["attributes"]["_FACADE"]]["type"], "VEC4")
+        vue = scene["bufferViews"][scene["extensions"]["EXT_structural_metadata"]["propertyTables"][0]["properties"]["toit"]["values"]]
+        self.assertEqual(list(donnees[vue["byteOffset"]:vue["byteOffset"] + vue["byteLength"]]), [200, 120, 90])
+        # Sans couleurs (la Casbah), le fichier ne porte rien de plus.
+        self.assertNotIn(b"_FACADE", tuiles.ecrire_glb(*commun))
+
+
+class TestSol(unittest.TestCase):
+    def image(self, valeurs):
+        return sol.ImageVille(np.asarray(valeurs, "float32"), 0.0, 0.0, 2 * sol.DEMI_MONDE / 2**sol.Z_FIN / 256)
+
+    def test_teinte_et_couleur_des_toits(self):
+        rouge = np.moveaxis(np.full((8, 8, 3), [2400, 1500, 1100]), -1, 0)
+        image = self.image(rouge)
+        t = gpd.GeoDataFrame({"surface_m2": [80.0, 5000.0]}, geometry=[box(5, -15, 15, -5), box(20, -30, 30, -20)], crs=3857)
+        c = sol.couleurs_toits(t, image)
+        self.assertEqual((c.dtype, c.shape), (np.dtype("u1"), (2, 3)))
+        self.assertTrue((c[:, 0] > c[:, 1]).all() and (c[:, 1] > c[:, 2]).all())
+        self.assertGreater(c[0].sum(), c[1].sum())  # la petite maison est éclaircie
+        self.assertTrue((sol.teinte(np.array([[0, 0, 0], [20_000, 20_000, 20_000]])) == [[0, 0, 0], [1, 1, 1]]).all())
+
+    def test_image_avec_son_bord(self):
+        n = 256 * 2**(sol.Z_FIN - sol.Z_LARGE)
+        moitie = 2 ** (sol.Z_FIN - 1)
+        image = self.image(np.random.default_rng(1).uniform(500, 3000, (3, n, n)))
+        for z, x, taille in ((sol.Z_FIN, moitie, 258), (sol.Z_LARGE, moitie // 4, 514)):
+            self.assertEqual(Image.open(io.BytesIO(image.tuile(z, x, x))).size, (taille, taille))
+
+    def test_traces_en_ecarts_dans_le_bon_sens(self):
+        cote = 2 * sol.DEMI_MONDE / 2**sol.Z_FIN
+        x, y = 8423, 6391
+        ouest, nord = x * cote - sol.DEMI_MONDE, sol.DEMI_MONDE - y * cote
+        point = lambda a, b: (ouest + a * cote / 4096, nord - b * cote / 4096)  # noqa: E731
+        parc = Polygon([point(*p) for p in ((100, 100), (900, 100), (900, 900), (100, 900))], [[point(*p) for p in ((300, 300), (300, 600), (600, 600), (600, 300))]])
+        rue = LineString([point(-3000, 2000), point(2000, 2000), point(2000, 6000)])
+        ranger = lambda formes: {nom: (shapely.STRtree(f), f) for nom, f in formes.items()}  # noqa: E731
+        vide = np.array([], object)
+        surfaces = ranger({nom: np.array([parc], object) if nom == "parc" else vide for nom in sol.SURFACES})
+        lignes = ranger({nom: np.array([rue], object) if nom == "rue" else vide for nom in sol.LIGNES})
+        t = sol.tracer(surfaces, lignes, np.array([point(50, 60), point(9000, 0)]), sol.Z_FIN, x, y)
+        self.assertEqual(t["a"], [50, 60])
+        (genre, dehors, trou), = t["s"]
+        self.assertEqual(sol.SURFACES[genre], "parc")
+
+        def aire(ecarts):
+            p = np.cumsum(np.array(ecarts).reshape(-1, 2), 0)
+            return float((p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum() / 2)
+
+        self.assertAlmostEqual(abs(aire(dehors)), 640_000, delta=3000)
+        self.assertLess(aire(dehors) * aire(trou), 0)  # sens opposés
+        (genre, points), = t["l"]
+        self.assertEqual(sol.LIGNES[genre], "rue")
+        self.assertEqual(np.cumsum(np.array(points).reshape(-1, 2), 0).tolist(), [[-64, 2000], [2000, 2000], [2000, 4160]])
+        self.assertEqual(sol.tracer(surfaces, lignes, np.empty((0, 2)), sol.Z_LARGE, x // 4, y // 4)["l"], [])  # pas de petite rue de loin
+
+    def test_genres_de_voies(self):
+        voie = lambda classe, type_="road", marques=(): {"subtype": type_, "class": classe, "road_flags": [{"values": list(marques)}]}  # noqa: E731
+        self.assertEqual([sol.genre_voie(v) for v in (voie("primary"), voie("residential"), voie("primary", marques=["is_tunnel"]), voie("standard_gauge", "rail"), voie("subway", "rail"), voie(None, "water"))],
+                         ["principale", "rue", None, "rail", None, None])
+        self.assertEqual(sol.genre_voie({"subtype": "road", "class": "steps", "road_flags": None}), "escalier")
+        self.assertTrue(set(sol._VOIES.values()) | {"rail"} == set(sol.LIGNES) and sol.LARGE < set(sol.LIGNES))
+
+    def test_une_image_par_ville(self):
+        self.assertEqual(set(sol.SCENES), set(collecter.VILLES))
+        for scenes in sol.SCENES.values():
+            self.assertEqual({s.split("_")[2][:4] for s in scenes}, {str(sol.ANNEE_IMAGES)})
+
+
 class TestMaquette(unittest.TestCase):
     def lire(self, chemin):
         glb = chemin.read_bytes()
@@ -301,13 +388,17 @@ class TestSortie(unittest.TestCase):
         def fausses_hauteurs(t, annee, cache):
             return t.assign(hauteur_m=[None] + [10.0] * 398 + [20.0])
 
-        with tempfile.TemporaryDirectory() as dossier, mock.patch.object(calculer, "collecter", fausse_ville), mock.patch.object(calculer, "enrichir", fausses_hauteurs):
+        with tempfile.TemporaryDirectory() as dossier, mock.patch.object(calculer, "collecter", fausse_ville), mock.patch.object(calculer, "enrichir", fausses_hauteurs), \
+                mock.patch.object(sol, "preparer", lambda code, t: None), mock.patch.object(sol, "couleurs_toits", lambda t, image: np.full((len(t), 3), 200, "u1")), \
+                mock.patch.object(sol, "ecrire_sol", lambda code, t, image, cache, archive: archive.ajouter("sol.json", b"{}") or {"tuiles": 111}):
             sortie = Path(dossier)
             rapport = calculer.calculer(["alger", "oran"], 2023, sortie, sortie)
             self.assertEqual(sorted(f.name for f in sortie.iterdir()), ["centre-alger.glb", "centre-alger.obj", "centre-alger.stl", "centre-oran.glb", "centre-oran.obj", "centre-oran.stl", "modele-3d-alger.3tz", "modele-3d-oran.3tz", "rapport.json"])
             self.assertEqual((rapport["batiments"], rapport["nb_lignes"]), (800, {}))
             self.assertEqual(rapport["villes"][0]["satellites"], ["Meftah"])
             self.assertGreater(rapport["villes"][0]["centre_batiments"], 0)
+            self.assertEqual((rapport["villes"][0]["tuiles_sol"], rapport["annee_couleurs"]), (111, sol.ANNEE_IMAGES))
+            self.assertIn("sol.json", zipfile.ZipFile(sortie / "modele-3d-alger.3tz").namelist())
             self.assertEqual((rapport["villes"][0]["immeubles_19m_et_plus"], rapport["villes"][0]["surface_km2"]), (1, 3.0))
             calculer.calculer(["alger"], 2023, sortie, sortie, controle=True)
             self.assertEqual(len(gpd.read_parquet(sortie / "controle-alger.parquet")), 400)
