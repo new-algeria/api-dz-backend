@@ -55,3 +55,5 @@ scripts/batiments/sortie/
 scripts/batiments/cache/
 scripts/climat-futur/sortie/
 scripts/climat-futur/cache/
+scripts/noms-rues/sortie/
+scripts/noms-rues/cache/
