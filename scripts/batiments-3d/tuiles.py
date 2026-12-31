@@ -16,6 +16,7 @@ import json
 import struct
 import zipfile
 from pathlib import Path
+from typing import Callable
 
 import geopandas as gpd
 import mapbox_earcut
@@ -36,6 +37,9 @@ LUMIERE = np.array([-np.sqrt(0.5), np.sqrt(0.5)])
 celle de la légende, à toute heure, et le fichier n'a pas besoin de normales."""
 OMBRE_PIED = 0.72
 """Bas des façades un peu plus sombre que le haut : on lit mieux les volumes serrés."""
+
+FACADE_MIN_M, TRAVEE_M = 2.5, 3.2
+"""Fenêtres dessinées par le site : rien sur un pan de mur plus étroit, puis une tous les 3,2 m environ."""
 
 A, E2 = 6378137.0, 0.0066943799901413165
 
@@ -97,16 +101,33 @@ def volume(anneaux: list[np.ndarray], hauteur: float) -> tuple[np.ndarray, np.nd
     return np.concatenate(positions), np.concatenate(teintes), np.concatenate(indices)
 
 
+def facades(anneaux: list[np.ndarray], hauteur: float) -> np.ndarray:
+    """Repère de chaque façade, dans l'ordre des sommets de `volume` : (travées, étages) sur 8 bits, 0 au coin de départ.
+
+    Le site y dessine des fenêtres régulières, à titre d'illustration : aucune donnée libre ne décrit les vraies. Une
+    hauteur inconnue ou une façade étroite n'en reçoit pas (0 travée) ; un toit porte (0, 0).
+    """
+    etages = np.clip(round((hauteur - 1) / 3), 1, 255) if hauteur > 0 else 1
+    reperes = []
+    for anneau in anneaux:
+        longueur = np.hypot(*(np.roll(anneau, -1, 0) - anneau)[:, :2].T)
+        travees = np.where((longueur >= FACADE_MIN_M) & (hauteur > 0), np.clip(longueur // TRAVEE_M, 1, 255), 0)
+        reperes.append(np.stack([np.stack([0 * travees, travees, travees, 0 * travees], 1), np.tile([0, 0, etages, etages], (len(anneau), 1))], 2).reshape(-1, 2))
+    return np.concatenate([*reperes, np.zeros((sum(map(len, anneaux)), 2))]).astype("u1")
+
+
 def _aligner(donnees: bytes, pas: int = 8) -> bytes:
     return donnees + b"\0" * (-len(donnees) % pas)
 
 
 def ecrire_glb(positions: np.ndarray, teintes: np.ndarray, indices: np.ndarray, numeros: np.ndarray,
                hauteurs: np.ndarray, surfaces: np.ndarray, ids: list[str], textes_en_plus: dict[str, list[str]] | None = None,
-               codes_en_plus: dict[str, np.ndarray] | None = None) -> bytes:
+               codes_en_plus: dict[str, np.ndarray] | None = None, couleurs: np.ndarray | None = None,
+               reperes: np.ndarray | None = None) -> bytes:
     """GLB compact : positions sur 16 bits, et par bâtiment son identifiant, sa hauteur et sa surface.
 
-    `textes_en_plus` et `codes_en_plus` (0 à 255) ajoutent des propriétés par bâtiment ; sans eux, rien ne change.
+    `textes_en_plus` et `codes_en_plus` (0 à 255) ajoutent des propriétés par bâtiment, `couleurs` (n, 3) la propriété
+    `toit`, et `reperes` (voir `facades`) l'attribut `_FACADE` par sommet ; sans eux, rien ne change.
     """
     # glTF : axe Y vers le haut. (est, nord, haut) → (est, haut, −nord).
     p = np.stack([positions[:, 0], positions[:, 2], -positions[:, 1]], 1)
@@ -118,9 +139,11 @@ def ecrire_glb(positions: np.ndarray, teintes: np.ndarray, indices: np.ndarray, 
     q = q.astype("<i2")
 
     total = len(p)
-    sommets = np.zeros(total, dtype=[("p", "<i2", 3), ("_", "<i2"), ("c", "u1", 4), ("f", "<u2"), ("_f", "<u2")])
+    sommets = np.zeros(total, dtype=[("p", "<i2", 3), ("_", "<i2"), ("c", "u1", 4), ("f", "<u2"), ("r", "u1", 2)])
     sommets["p"], sommets["f"] = q, numeros
     sommets["c"][:, :3], sommets["c"][:, 3] = np.round(teintes)[:, None], 255
+    if reperes is not None:
+        sommets["r"] = reperes
     type_indices, code_indices = ("<u2", 5123) if total <= 65535 else ("<u4", 5125)
 
     # Sommets et triangles compressés par meshopt (extension glTF lue par CesiumJS), puis tout le fichier par le zip.
@@ -143,6 +166,11 @@ def ecrire_glb(positions: np.ndarray, teintes: np.ndarray, indices: np.ndarray, 
     for nom, valeurs in (codes_en_plus or {}).items():
         supplement[nom] = ({"type": "SCALAR", "componentType": "UINT8"}, {"values": 2 + len(tableaux)})
         tableaux.append(np.asarray(valeurs, "u1").tobytes())
+    if couleurs is not None:
+        supplement["toit"] = ({"type": "VEC3", "componentType": "UINT8", "normalized": True, "description": "Couleur du toit (sRGB), relevée sur une image Sentinel-2"}, {"values": 2 + len(tableaux)})
+        tableaux.append(np.asarray(couleurs, "u1").tobytes())
+    # Les deux octets du repère suivent le numéro du bâtiment : lus avec lui (un attribut glTF commence tous les 4 octets).
+    attributs = {"POSITION": 0, "COLOR_0": 1, "_FEATURE_ID_0": 2, **({"_FACADE": 4} if reperes is not None else {})}
     vues, corps, decompresse = [], b"", 0
     for morceau, nombre, pas, mode, cible in maillages:
         vue = {"buffer": 1, "byteOffset": decompresse, "byteLength": nombre * pas, "target": cible, "extensions": {"EXT_meshopt_compression": {
@@ -165,7 +193,7 @@ def ecrire_glb(positions: np.ndarray, teintes: np.ndarray, indices: np.ndarray, 
         "nodes": [{"mesh": 0, "translation": milieu.tolist(), "scale": [PRECISION_M] * 3}],
         "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1}, "extensions": {"KHR_materials_unlit": {}}}],
         "meshes": [{"primitives": [{
-            "attributes": {"POSITION": 0, "COLOR_0": 1, "_FEATURE_ID_0": 2}, "indices": 3, "material": 0,
+            "attributes": attributs, "indices": 3, "material": 0,
             "extensions": {"EXT_mesh_features": {"featureIds": [{"featureCount": len(ids), "attribute": 0, "propertyTable": 0}]}},
         }]}],
         "accessors": [
@@ -173,6 +201,7 @@ def ecrire_glb(positions: np.ndarray, teintes: np.ndarray, indices: np.ndarray, 
             {"bufferView": 0, "byteOffset": 8, "componentType": 5121, "normalized": True, "count": total, "type": "VEC4"},
             {"bufferView": 0, "byteOffset": 12, "componentType": 5123, "count": total, "type": "SCALAR"},
             {"bufferView": 1, "componentType": code_indices, "count": int(indices.size), "type": "SCALAR"},
+            *([{"bufferView": 0, "byteOffset": 12, "componentType": 5121, "count": total, "type": "VEC4"}] if reperes is not None else []),
         ],
         "bufferViews": vues, "buffers": [{"byteLength": len(corps)}, {"byteLength": decompresse, "extensions": {"EXT_meshopt_compression": {"fallback": True}}}],
         "extensions": {"EXT_structural_metadata": {
@@ -206,6 +235,7 @@ class Constructeur:
         self.hauteurs = np.nan_to_num(batiments["hauteur_m"].to_numpy(dtype="float64"), nan=0.0)
         self.surfaces = batiments["surface_m2"].to_numpy(dtype="float64")
         self.ids = batiments["id_batiment"].to_numpy()
+        self.toits = batiments[["toit_r", "toit_v", "toit_b"]].to_numpy("u1") if "toit_r" in batiments else None
         centres = shapely.point_on_surface(contours)
         self.x, self.y = shapely.get_x(centres), shapely.get_y(centres)
         self.nb = 0
@@ -215,7 +245,7 @@ class Constructeur:
         gardes, restes = (indices, indices[:0]) if niveau == NIVEAUX_MAX else (indices[:BATIMENTS_PAR_TUILE], indices[BATIMENTS_PAR_TUILE:])
         lon, lat = self.vers_geo.transform(ouest + cote / 2, sud + cote / 2)
         repere = repere_local(lon, lat)
-        positions, teintes, triangles, numeros, base = [], [], [], [], 0
+        positions, teintes, triangles, numeros, reperes, base = [], [], [], [], [], 0
         for numero, i in enumerate(gardes):
             local = (self.geo[self.debuts[i]:self.debuts[i + 1]] - repere[:3, 3]) @ repere[:3, :3]
             if self.trous[i]:
@@ -228,10 +258,12 @@ class Constructeur:
             teintes.append(t)
             triangles.append(k + base)
             numeros.append(np.full(len(p), numero))
+            reperes.append(facades(anneaux, self.hauteurs[i]))
             base += len(p)
         p = np.concatenate(positions)
         self.sortie.ajouter(f"{nom}.glb", ecrire_glb(p, np.concatenate(teintes), np.concatenate(triangles), np.concatenate(numeros),
-                                                    self.hauteurs[gardes], self.surfaces[gardes], [str(v) for v in self.ids[gardes]]))
+                                                    self.hauteurs[gardes], self.surfaces[gardes], [str(v) for v in self.ids[gardes]],
+                                                    **({"couleurs": self.toits[gardes], "reperes": np.concatenate(reperes)} if self.toits is not None else {})))
         self.nb += len(gardes)
         enfants = []
         moitie = cote / 2
@@ -283,8 +315,12 @@ class Archive:
         self.zip.close()
 
 
-def construire(batiments: gpd.GeoDataFrame, chemin: Path, credit: str) -> dict:
-    """Écrit le modèle 3D d'une ville ; `batiments` est en mètres, avec `id_batiment`, `hauteur_m` et `surface_m2`."""
+def construire(batiments: gpd.GeoDataFrame, chemin: Path, credit: str, sol: Callable[[Archive], dict] | None = None) -> dict:
+    """Écrit le modèle 3D d'une ville ; `batiments` est en mètres, avec `id_batiment`, `hauteur_m` et `surface_m2`.
+
+    Avec les colonnes `toit_r`, `toit_v` et `toit_b`, chaque bâtiment porte la couleur de son toit ; `sol` ajoute le sol
+    dessiné à l'archive (voir `sol.py`).
+    """
     archive = Archive(chemin)
     constructeur = Constructeur(batiments, archive)
     importance = constructeur.surfaces * np.maximum(constructeur.hauteurs, HAUTEUR_INCONNUE_M)
@@ -318,7 +354,8 @@ def construire(batiments: gpd.GeoDataFrame, chemin: Path, credit: str) -> dict:
     }
     archive.ajouter("tileset.json", json.dumps(tileset, separators=(",", ":")).encode())
     nb_tuiles = len(archive.zip.infolist()) - 1
+    resume_sol = {"sol": sol(archive)} if sol else {}
     archive.fermer()
     if constructeur.nb != len(batiments):
         raise ValueError(f"{constructeur.nb} bâtiments dans le modèle, {len(batiments)} attendus.")
-    return {"tuiles": nb_tuiles, "octets": chemin.stat().st_size}
+    return {"tuiles": nb_tuiles, "octets": chemin.stat().st_size, **resume_sol}

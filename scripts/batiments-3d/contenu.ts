@@ -34,6 +34,8 @@ export interface VilleRapport {
   surface_km2: number;
   satellites: string[];
   tuiles: number;
+  /** Tuiles du sol dessiné (mode réaliste du site). */
+  tuiles_sol: number;
   centre_batiments: number;
 }
 
@@ -49,6 +51,8 @@ export interface RapportBatiments3D {
   centre_cote_m: number;
   /** STL : échelle 1:20 000. */
   echelle_impression: number;
+  /** Année des images Sentinel-2 qui donnent les couleurs. */
+  annee_couleurs: number;
   villes: VilleRapport[];
   nb_lignes: Record<string, number>;
 }
@@ -95,27 +99,30 @@ ${tableau}
 - Les bâtiments sont rangés par hauteur, un objet et une couleur par classe. Le sol, les rues et la mer n'y sont pas.
 - À l'échelle du STL, un immeuble de 20 m ne fait que ${nombre(20_000 / r.echelle_impression, 1)} mm de haut : agrandissez-le, ou imprimez un quartier, pour plus de détail.
 
-**Modèles pour le web et les globes 3D** : \`modele-3d-<ville>\` (3D Tiles 1.1 dans une archive \`.3tz\`), l'agglomération entière, celle affichée sur cette page. Ils s'ouvrent avec CesiumJS, Cesium for Unreal ou Unity. Chaque bâtiment porte son \`id\`, sa \`hauteur\` estimée en mètres (0 si elle est inconnue) et sa \`surface\` au sol en m².
+**Modèles pour le web et les globes 3D** : \`modele-3d-<ville>\` (3D Tiles 1.1 dans une archive \`.3tz\`), l'agglomération entière, celle affichée sur cette page. Ils s'ouvrent avec CesiumJS, Cesium for Unreal ou Unity. Chaque bâtiment porte son \`id\`, sa \`hauteur\` estimée en mètres (0 si elle est inconnue) sa \`surface\` au sol en m² et la couleur de son \`toit\` (rouge, vert, bleu, relevée par satellite en ${r.annee_couleurs}).
 
 ### Méthode
 1. **Contours** : bâtiments détectés par Google Research sur des images satellite de 50 cm (*Open Buildings* v3), confiance ≥ ${nombre(r.seuil_confiance, 2)}.
 2. **Périmètre** : la règle que l'ONS utilise pour une agglomération (*Armature urbaine 2008*), appliquée au bâti d'aujourd'hui : deux constructions séparées d'au plus ${r.ecart_max_m} m sont dans le même ensemble, sans tenir compte des limites de communes. Nous ajoutons les villes satellites d'au moins ${nombre(r.satellite_batiments_min)} bâtiments à moins de ${nombre(r.satellite_ecart_max_m / 1000, 1)} km${satellites.length ? ` (${satellites.join(" ; ")})` : ""} : ce choix est le nôtre.
 3. **Hauteurs** : médiane, dans le contour de chaque bâtiment, des hauteurs du produit *Open Buildings 2.5D Temporal* de Google (${r.annee_hauteur}), calculées par un modèle à partir d'images Sentinel-2. Pixels de présence ≥ ${nombre(r.seuil_presence, 1)} seulement.
 4. **Modèle 3D** : le contour au sol élevé à la hauteur estimée.
+5. **Mode « Réaliste »** : la couleur de chaque toit est relevée sur une image Copernicus Sentinel-2 du printemps ${r.annee_couleurs}, sans nuage. Les rues, les parcs et la mer sont dessinés d'après OpenStreetMap.
 
 ### À savoir
 - Les hauteurs sont des **estimations, jamais des mesures**. Contrôle fait à Alger (${CONTROLE.date}) sur ${nombre(CONTROLE.batiments)} bâtiments dont OpenStreetMap donne le nombre d'étages : **${CONTROLE.ecart_moyen_m} m d'écart en moyenne**, un peu plus d'un étage. À ne pas utiliser pour un calcul de structure, un permis de construire ou une décision de sécurité.
 - Les tours et les monuments sont mal rendus : le modèle de Google ne dépasse pas une centaine de mètres.
 - Un bâtiment sans hauteur exploitable apparaît en gris et bas.
 - Les volumes sont **simplifiés** : toits plats, façades droites, **sol plat** (ni les collines d'Alger, ni les gorges du Rhumel, ni la montagne au-dessus de Béjaïa).
+- **En mode réaliste, les façades et leurs fenêtres sont illustratives** : aucune donnée libre ne décrit les vraies. La couleur d'un toit vient de pixels de 10 m : celle d'une petite maison est mêlée à celle de ses voisines. La largeur des rues est approximative.
 - Une détection n'est pas un logement ; des bâtiments accolés peuvent être comptés ensemble, une construction récente peut manquer. Dans un port, un navire ou une grue peut être pris pour un bâtiment.
 - Le périmètre est **calculé, pas officiel**. Il n'est pas celui des cartes de l'ONS de 2008, ni une limite administrative.
 
 ### Sources et licences
 - Sirko, W. et al. (2021), *Continental-scale building detection from high resolution satellite imagery*, et (2023) *High-resolution building and road detection from Sentinel-2* : Google Open Buildings v3 et 2.5D Temporal, https://sites.research.google/open-buildings/, sous CC BY 4.0 ou ODbL 1.0 au choix (ODbL retenue ici).
 - Noms des villes satellites : communes de GeoAlgeria par Yasser's studio, ODbL 1.0, https://geoalgeria.com
-- Contient des données Copernicus Sentinel modifiées.
-- Base publiée sous ODbL 1.0 : citez « Google Open Buildings, GeoAlgeria, calcul data-dz ».
+- Couleurs des toits et du sol : contient des données Copernicus Sentinel modifiées (${r.annee_couleurs}).
+- Rues, parcs, eau et mer du mode réaliste : © contributeurs OpenStreetMap, ODbL 1.0, lus dans Overture Maps.
+- Base publiée sous ODbL 1.0 : citez « Google Open Buildings, OpenStreetMap, GeoAlgeria, calcul data-dz ».
 `;
   return {
     titre: {
@@ -133,7 +140,7 @@ ${tableau}
     source_slug: "google-open-buildings",
     licence_code: "ODbL-1.0",
     licence_details:
-      "Contours et hauteurs des bâtiments © Google Open Buildings v3 et 2.5D Temporal (CC BY 4.0 ou ODbL 1.0, ODbL retenue) ; noms des villes satellites © GeoAlgeria (Yasser's studio), ODbL 1.0 ; contient des données Copernicus Sentinel modifiées ; base publiée sous ODbL 1.0.",
+      "Contours et hauteurs des bâtiments © Google Open Buildings v3 et 2.5D Temporal (CC BY 4.0 ou ODbL 1.0, ODbL retenue) ; noms des villes satellites © GeoAlgeria (Yasser's studio), ODbL 1.0 ; sol © contributeurs OpenStreetMap, ODbL 1.0 ; contient des données Copernicus Sentinel modifiées ; base publiée sous ODbL 1.0.",
     url_source: "https://sites.research.google/open-buildings/",
     mots_cles: ["bâtiments", "3D", "hauteur des bâtiments", "3D Tiles", "GLB", "OBJ", "STL", "Blender", "SketchUp", "maquette", "impression 3D", "architecture", "urbanisme", "Alger", "Oran", "Constantine", "Béjaïa", "agglomération", "jumeau numérique", "Google Open Buildings"],
     frequence_maj: "annuelle",
@@ -153,6 +160,8 @@ export const resume = (r: RapportBatiments3D) => `${nombre(r.batiments)} bâtime
 const ATTENDUS: Record<(typeof VILLES)[number], [number, number]> = { alger: [500_000, 1_100_000], oran: [110_000, 260_000], constantine: [65_000, 160_000], bejaia: [30_000, 80_000] };
 /** Bâtiments au moins dans le carré du centre : 11 000 à 17 000 en décembre 2026. */
 const CENTRE_MIN = 5_000;
+/** Tuiles de sol au moins : 111 à Béjaïa, la plus petite, en décembre 2026. */
+const SOL_MIN = 60;
 /** Limite de l'API pour un fichier. */
 const TAILLE_MAX = 100 * 1024 * 1024;
 
@@ -164,6 +173,7 @@ export function controler(r: RapportBatiments3D) {
     if (ville.batiments < min || ville.batiments > max) throw new Error(`${ville.ville} : ${ville.batiments} bâtiments, hors de l'ordre de grandeur attendu.`);
     if (ville.part_avec_hauteur_pct < 75) throw new Error(`${ville.ville} : seulement ${ville.part_avec_hauteur_pct} % des bâtiments ont une hauteur (raster manquant ?).`);
     if (ville.hauteur_mediane_m < 4 || ville.hauteur_mediane_m > 15) throw new Error(`${ville.ville} : hauteur médiane invraisemblable (${ville.hauteur_mediane_m} m).`);
+    if (!(ville.tuiles_sol >= SOL_MIN)) throw new Error(`${ville.ville} : ${ville.tuiles_sol} tuiles de sol (OpenStreetMap ou Sentinel-2 manquant ?).`);
     if (!(ville.centre_batiments >= CENTRE_MIN)) throw new Error(`${ville.ville} : ${ville.centre_batiments} bâtiments dans la maquette du centre (mauvais emplacement ?).`);
   }
   if (r.octets_max > TAILLE_MAX) throw new Error(`Un fichier dépasse 100 Mo (${Math.round(r.octets_max / 1e6)} Mo) : l'API le refuserait.`);

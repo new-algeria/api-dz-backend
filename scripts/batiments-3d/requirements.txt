@@ -3,6 +3,7 @@ mapbox-earcut>=1.0
 meshoptimizer==0.2.30a0
 numpy>=1.26
 pandas>=2.2
+pillow>=10.3
 pyarrow>=17
 pyproj>=3.6
 rasterio>=1.4

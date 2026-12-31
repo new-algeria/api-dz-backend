@@ -1,10 +1,11 @@
 # Synchronisation « Les villes d'Algérie en 3D » (Google Open Buildings v3 et 2.5D Temporal, CC BY 4.0 ou ODbL)
 # → data-dz (scripts/batiments-3d). Passe chaque mois, mais ne travaille qu'à l'échéance réglée dans l'administration du
 # site (/admin/sync, ligne « batiments-3d » : 365 jours par défaut). Un passage télécharge trois tuiles d'empreintes
-# (≈ 1,8 Go, gardées en cache), lit à distance les hauteurs utiles, fabrique les modèles 3D, publie une nouvelle version
+# (≈ 1,8 Go, gardées en cache), lit à distance les hauteurs utiles, les couleurs
+# (Sentinel-2) et les rues (OpenStreetMap, par Overture Maps), fabrique les modèles 3D, publie une nouvelle version
 # seulement si un fichier a changé et dépose son rapport.
 #
-# Secrets du dépôt : API_URL, CLE_SYNCHRO (aucune clé pour Google).
+# Secrets du dépôt : API_URL, CLE_SYNCHRO (aucune clé pour Google, Copernicus ou Overture).
 name: Synchro bâtiments 3D
 
 on:

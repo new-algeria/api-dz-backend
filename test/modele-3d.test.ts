@@ -1,6 +1,6 @@
 import { crc32, deflateRawSync, gunzipSync } from "node:zlib";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { lireTuile } from "../src/lib/modele-3d.js";
+import { lireTuile, NOM_TUILE, typeTuile } from "../src/lib/modele-3d.js";
 import { ressourcesDe } from "../src/lib/catalogue.js";
 
 /** Petit zip, comme ceux de scripts/batiments-3d/tuiles.py. `bourrage` : entrées en plus, pour un long répertoire. */
@@ -74,6 +74,13 @@ describe("lecture d'une tuile dans un .3tz", () => {
     const { lire, plages } = stockage(zip({ "tileset.json": TILESET }, 3000));
     expect(texte(gunzipSync((await lireTuile("a/3.3tz", "tileset.json", true, lire)).corps))).toBe(TILESET);
     expect(plages).toHaveLength(3);
+  });
+
+  it("sert aussi le sol du mode réaliste, et rien d'autre qu'un nom de tuile", () => {
+    expect(["tileset.json", "1_2_03.glb", "sol.json", "sol_14_8423_6391.webp", "sol_14_8423_6391.json"].map((nom) => NOM_TUILE.test(nom) && typeTuile(nom))).toEqual([
+      "application/json", "model/gltf-binary", "application/json", "image/webp", "application/json",
+    ]);
+    for (const nom of ["../secret.json", "a/b.glb", "a.html", "a.webp.exe", ".webp"]) expect(NOM_TUILE.test(nom)).toBe(false);
   });
 
   it("tuile absente : 404 ; fichier abîmé : erreur, et l'échec n'est pas gardé", async () => {

@@ -14,7 +14,7 @@ import { FORMATS_SORTIE } from "../lib/conversion.js";
 import { budgetPublic, questionsRepondues } from "../lib/djazai/budget.js";
 import { ErreurApi, introuvable } from "../lib/erreurs.js";
 import { cleModele3D, FORMATS_NATIFS, lienPaquetComplet, lienTelechargement } from "../lib/fichiers.js";
-import { lireTuile } from "../lib/modele-3d.js";
+import { lireTuile, NOM_TUILE, typeTuile } from "../lib/modele-3d.js";
 import { chargerChiffresWilayas, codeWilaya, rangDe } from "../lib/wilayas.js";
 import { langueApercu, pageIntrouvable, pagePartage, type FicheApercu } from "../lib/partage.js";
 import { limiteDebit } from "../middleware/limite-debit.js";
@@ -237,13 +237,13 @@ routesPubliques.openapi(
       params: ParamsSlug.extend({
         file: NomFichier,
         version: z.string().regex(/^[0-9a-f]{16}$/),
-        tile: z.string().regex(/^[A-Za-z0-9_-]{1,80}\.(json|glb)$/).openapi({ example: "tileset.json" }),
+        tile: z.string().regex(NOM_TUILE).openapi({ example: "tileset.json" }),
       }),
     },
     responses: {
       200: {
-        description: "`tileset.json` ou une tuile glTF binaire",
-        content: { "application/json": { schema: z.looseObject({}) }, "model/gltf-binary": { schema: z.string().openapi({ format: "binary" }) } },
+        description: "`tileset.json`, une tuile glTF binaire, ou un morceau du sol (`sol.json`, `sol_<z>_<x>_<y>.webp` et `.json`)",
+        content: { "application/json": { schema: z.looseObject({}) }, "model/gltf-binary": { schema: z.string().openapi({ format: "binary" }) }, "image/webp": { schema: z.string().openapi({ format: "binary" }) } },
       },
       ...reponsesErreur(400, 403, 404, 413, 429),
     },
@@ -253,7 +253,7 @@ routesPubliques.openapi(
     const accepteGzip = /\bgzip\b/.test(c.req.header("accept-encoding") ?? "");
     const { corps, gzip } = await lireTuile(await cleModele3D(slug, file, version), tile, accepteGzip);
     mettreEnCache(c, "tuile");
-    c.header("Content-Type", tile.endsWith(".json") ? "application/json" : "model/gltf-binary");
+    c.header("Content-Type", typeTuile(tile));
     c.header("Vary", "Accept-Encoding");
     if (gzip) c.header("Content-Encoding", "gzip");
     return c.body(corps as Uint8Array<ArrayBuffer>) as never;
