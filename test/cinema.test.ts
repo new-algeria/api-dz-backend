@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { champs, erreursListes, estCoproduction, FILMS, lignesFilms, lignesOscars, lignesParAnnee, lignesPrix, lignesRealisateurs, OSCARS, PRIX, rapportCinema, resume } from "../scripts/cinema/contenu.js";
+import { champs, erreursImages, erreursListes, estCoproduction, FILMS, IMAGES, lignesFilms, lignesOscars, lignesParAnnee, lignesPrix, lignesRealisateurs, OSCARS, PRIX, rapportCinema, resume } from "../scripts/cinema/contenu.js";
 import { enCsv } from "../scripts/commun/publication.js";
 
 const film = (id: string) => FILMS.find((f) => f.wikidata === id);
@@ -48,6 +48,21 @@ describe("le cinéma algérien", () => {
     expect(real[0].nb_films).toBeGreaterThanOrEqual(real[1].nb_films);
     expect(enCsv(lignes).trim().split("\n")).toHaveLength(FILMS.length + 1);
     expect(lignesOscars()).toHaveLength(OSCARS.length);
+  });
+
+  it("images : libres, rattachées à un film, en tête de la liste", () => {
+    expect(erreursImages()).toEqual([]);
+    const recente = FILMS.find((f) => f.annee > 1976)!.wikidata;
+    const affiche = { genre: "affiche", fichier: "A.jpg", auteur: null, licence: "Domaine public" } as const;
+    expect(erreursImages({ films: { [recente]: affiche }, portraits: {} })).toHaveLength(1);
+    expect(erreursImages({ films: { [recente]: { ...affiche, licence: "CC BY-SA 4.0" } }, portraits: {} })).toEqual([]);
+    expect(erreursImages({ films: { Q1: affiche }, portraits: { Q2: { nom: "Personne", fichier: "a.svg", auteur: null, licence: "?" } } })).toHaveLength(4);
+    const lignes = lignesFilms();
+    const nb = Object.keys(IMAGES.films).length;
+    expect(lignes.slice(0, nb).every((l) => l.wikimedia_commons && !l.portrait_commons)).toBe(true);
+    expect(lignes.slice(nb).some((l) => l.wikimedia_commons)).toBe(false);
+    expect(lignes[nb].portrait_commons).toMatch(/^File:/);
+    expect(new Set(lignes.map((l) => l.wikidata)).size).toBe(FILMS.length);
   });
 
   it("textes de la fiche : liste incomplète, vérification ratée jamais cachée", () => {

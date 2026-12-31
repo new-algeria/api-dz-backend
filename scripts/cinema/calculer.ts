@@ -7,12 +7,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { enCsv } from "../commun/publication.js";
-import { ECARTES, erreursListes, FILMS, lignesFilms, lignesOscars, lignesParAnnee, lignesPrix, lignesRealisateurs, rapportCinema, resume, type RapportCinema } from "./contenu.js";
+import { ECARTES, erreursImages, erreursListes, FILMS, lignesFilms, lignesOscars, lignesParAnnee, lignesPrix, lignesRealisateurs, rapportCinema, resume, type RapportCinema } from "./contenu.js";
 
 const arguments_ = process.argv.slice(2);
 const sortie = arguments_.includes("--sortie") ? arguments_[arguments_.indexOf("--sortie") + 1] : join(import.meta.dirname, "sortie");
 
-const erreurs = erreursListes();
+const erreurs = [...erreursListes(), ...erreursImages()];
 if (erreurs.length > 0) throw new Error(`Listes du cinéma :\n${erreurs.join("\n")}`);
 
 // Films (Q11424 et sous-classes) dont l'Algérie (Q262) est un pays de production, avec une date depuis 1962.
