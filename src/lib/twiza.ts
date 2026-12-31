@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { chargerFicheInterne, nomFichier } from "./catalogue.js";
+import type { Table } from "./conversion.js";
 import { ErreurApi } from "./erreurs.js";
 import { lireTableDonnee } from "./fichiers.js";
 import { ecrireObjet, lireObjet } from "./r2.js";
@@ -112,10 +113,11 @@ export class IndexLieux {
 const texte = (valeur: unknown): string | null => (typeof valeur === "string" && valeur.trim() ? valeur.trim() : null);
 
 /** Lieux d'un fichier dont la position est relevée : jamais le centre d'une commune, qui donnerait une fausse distance. */
-export function lieuxPrecis(lignes: Ligne[]): Lieu[] {
-  return lignes.flatMap((ligne) => {
-    if (ligne.geo_precision === "approximate" || ligne.doublon_probable || ligne.osm_absent_depuis) return [];
-    const position = positionDe(ligne);
+export function lieuxPrecis({ lignes, geometries }: Pick<Table, "lignes" | "geometries">, garder: (ligne: Ligne) => boolean = () => true): Lieu[] {
+  return lignes.flatMap((ligne, indice) => {
+    if (ligne.geo_precision === "approximate" || ligne.doublon_probable || ligne.osm_absent_depuis || !garder(ligne)) return [];
+    // Un GeoJSON (plages) porte ses positions dans `geometries`, jamais dans ses lignes.
+    const position = positionDe(ligne, geometries?.[indice]);
     if (!position) return [];
     return [{ lon: position[0], lat: position[1], nom: texte(ligne.name_fr) ?? texte(ligne.nom_affiche) ?? texte(ligne.name), nom_ar: texte(ligne.name_ar) }];
   });
@@ -364,7 +366,8 @@ export interface CarteTwiza {
   points: PointCarte[];
 }
 
-const CLE = "exports/twiza/carte-v1.json";
+/** Numéro à augmenter quand le calcul change : la carte rangée est alors refaite tout de suite. */
+const CLE = "exports/twiza/carte-v2.json";
 const FRAICHEUR_MS = 6 * 3600_000;
 /** Après un échec, on ne redemande rien à Twiza pendant ce temps. */
 const PAUSE_ECHEC_MS = 15 * 60_000;
@@ -391,7 +394,7 @@ async function lirePointsChauds(): Promise<Lieu[]> {
   try {
     const { table } = await lireTableDonnee("wildfires", "wildfires");
     const limite = Date.now() - AGE_MAX_POINTS_CHAUDS_MS;
-    return lieuxPrecis(table.lignes.filter((ligne) => Date.parse(String(ligne.date_utc)) >= limite));
+    return lieuxPrecis(table, (ligne) => Date.parse(String(ligne.date_utc)) >= limite);
   } catch (erreur) {
     console.error("twiza: points chauds ignorés", erreur);
     return [];
@@ -417,9 +420,9 @@ async function calculer(): Promise<CarteTwiza> {
   }
   const { feux, debut, fin } = feuxParWilaya(brule, surfaces);
   const points = croiser(signalements, {
-    ecoles: lieuxPrecis(ecoles.table.lignes),
-    sante: lieuxPrecis(sante.table.lignes),
-    plages: lieuxPrecis(plages.table.lignes),
+    ecoles: lieuxPrecis(ecoles.table),
+    sante: lieuxPrecis(sante.table),
+    plages: lieuxPrecis(plages.table),
     pointsChauds,
     communes: contoursCommunes(communes.table),
     feux,
