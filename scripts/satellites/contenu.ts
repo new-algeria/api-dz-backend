@@ -6,7 +6,7 @@ import { SATELLITES, type Satellite } from "./satellites.js";
 
 export const CODE = "satellites";
 export const SLUG = "satellites-algeriens";
-export const MIGRATION = "20270129000099";
+export const MIGRATION = "20270130000100";
 export const FICHIERS = [{ nom: "satellites", formats: ["json", "csv"], principal: "json" }] as const;
 
 /** Colonnes relues par le site (`estSatellites()` de `src/lib/satellites.ts` de data-dz) : les deux changent ensemble. */
