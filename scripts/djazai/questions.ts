@@ -49,6 +49,7 @@ export const QUESTIONS: QuestionEvaluee[] = [
   { question: "Le barrage de Beni Haroun est-il plein ?", mode: "modele", slugs: ["barrages-surface-eau"], contient: [/surface/i] },
   { question: "Quelle est la longueur du tramway d'Alger ?", mode: "modele", slugs: ["transports-urbains-algerie"], contient: [/km/] },
   { question: "Quel est le nom de rue le plus porté en Algérie ?", mode: "modele", slugs: ["noms-de-rues"], contient: [/novembre/i] },
+  { question: "Quel film algérien a gagné la Palme d'or ?", mode: "modele", slugs: ["cinema-algerien"], contient: [/chronique des années de braise/i] },
   { question: "Part des femmes dans l'enseignement primaire en Algérie", mode: "modele", slugs: ["education-algerie"], contient: [/%/] },
 
   // Arabe, darja, anglais
