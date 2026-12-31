@@ -7,21 +7,24 @@ const ville = (code: string, nom: string, batiments: number, satellites: string[
 });
 const rapport: RapportBatiments3D = {
   annee_hauteur: 2023, seuil_confiance: 0.75, seuil_presence: 0.5, ecart_max_m: 200, satellite_batiments_min: 10_000, satellite_ecart_max_m: 1500,
-  batiments: 1_016_000, octets_max: 60_000_000, centre_cote_m: 4000,
-  villes: [ville("alger", "Alger", 752_233, ["Meftah", "Boufarik"]), ville("oran", "Oran", 168_000), ville("constantine", "Constantine", 95_101, ["El Khroub", "Ali Mendjeli"])],
+  batiments: 1_061_000, octets_max: 60_000_000, centre_cote_m: 4000, echelle_impression: 20_000,
+  villes: [ville("alger", "Alger", 752_233, ["Meftah", "Boufarik"]), ville("oran", "Oran", 168_000), ville("constantine", "Constantine", 95_101, ["El Khroub", "Ali Mendjeli"]), ville("bejaia", "Béjaïa", 45_876)],
   nb_lignes: {},
 };
 
 describe("bâtiments en 3D", () => {
-  it("ne publie que les trois modèles 3D et les trois maquettes du centre", () => {
-    expect(FICHIERS.flatMap((f) => f.formats.map((format) => `${f.nom}.${format}`))).toEqual(["modele-3d-alger.3tz", "modele-3d-oran.3tz", "modele-3d-constantine.3tz", "centre-alger.glb", "centre-oran.glb", "centre-constantine.glb"]);
+  it("ne publie, par ville, que le modèle 3D et la maquette du centre dans ses trois formats", () => {
+    expect(FICHIERS.flatMap((f) => f.formats.map((format) => `${f.nom}.${format}`))).toEqual([
+      ...["alger", "oran", "constantine", "bejaia"].map((v) => `modele-3d-${v}.3tz`),
+      ...["alger", "oran", "constantine", "bejaia"].flatMap((v) => ["glb", "obj", "stl"].map((format) => `centre-${v}.${format}`)),
+    ]);
     expect(FICHIERS.filter((f) => f.principal).map((f) => f.nom)).toEqual(["modele-3d-alger"]);
     expect(champs(rapport).readme).not.toMatch(/GeoParquet|hauteurs-communes|contours-agglomerations|fichiers-3d/);
   });
 
   it("dit que les hauteurs sont estimées et que le périmètre n'est pas officiel", () => {
     const { readme, licence_code, infos_source, description } = champs(rapport);
-    expect(readme).toContain("**1 016 000 bâtiments**");
+    expect(readme).toContain("**1 061 000 bâtiments** à Alger, Oran, Constantine et Béjaïa");
     expect(readme).toContain("| Alger | 752 233 |");
     expect(readme).toContain("Meftah et Boufarik pour Alger ; El Khroub et Ali Mendjeli pour Constantine");
     expect(readme).toContain("jamais des mesures");
@@ -30,9 +33,12 @@ describe("bâtiments en 3D", () => {
     expect(readme).toContain("données Copernicus Sentinel modifiées");
     expect(readme).toContain("un carré de 4 km de côté (11 781 bâtiments à Alger, ");
     expect(readme).toContain("Le sol, les rues et la mer n'y sont pas");
+    expect(readme).toContain("20 cm de côté, à l'échelle 1:20 000");
     expect(description.fr).toContain("hauteur estimée");
+    expect(description.en).toContain("in Algiers, Oran, Constantine and Béjaïa,");
+    expect(description.ar).toContain("وقسنطينة وبجاية");
     expect(licence_code).toBe("ODbL-1.0");
-    expect(infos_source.nb_enregistrements).toBe(1_016_000);
+    expect(infos_source.nb_enregistrements).toBe(1_061_000);
     expect(resume(rapport)).toContain("Alger 752 233");
   });
 

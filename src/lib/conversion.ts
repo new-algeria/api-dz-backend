@@ -3,6 +3,8 @@ import * as XLSX from "xlsx";
 import { ErreurApi } from "./erreurs.js";
 
 export const FORMATS_SORTIE = ["csv", "xlsx", "json", "geojson"] as const;
+/** Jamais convertis, proposés tels quels (l'OBJ est du texte, mais c'est un modèle 3D, pas un tableau). */
+export const FORMATS_BINAIRES = ["parquet", "3tz", "glb", "obj", "stl"] as const;
 export type FormatSortie = (typeof FORMATS_SORTIE)[number];
 export type FormatSource = "json" | "geojson" | "csv";
 

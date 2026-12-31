@@ -1,7 +1,7 @@
-# Alger, Oran et Constantine en 3D
+# Les villes d'Algérie en 3D
 
-Donnée `batiments-3d` : un peu plus d'un million de bâtiments avec leur hauteur estimée, en un modèle 3D par
-agglomération, affiché sur la fiche du site avec CesiumJS, et une maquette du centre à ouvrir dans Blender ou SketchUp. Indépendante de `batiments-communes` (`scripts/batiments/`),
+Donnée `batiments-3d` (Alger, Oran, Constantine, Béjaïa) : un peu plus d'un million de bâtiments avec leur hauteur estimée, en un modèle 3D par
+agglomération, affiché sur la fiche du site avec CesiumJS, et une maquette du centre à ouvrir dans un logiciel de 3D ou à imprimer. Indépendante de `batiments-communes` (`scripts/batiments/`),
 qui ne garde que des totaux par commune.
 
 ## Fonctionnement
@@ -11,8 +11,8 @@ qui ne garde que des totaux par commune.
 | 1 | `collecter.py` | Empreintes Google Open Buildings v3 autour de chaque ville, périmètre de l'agglomération, commune de chaque bâtiment |
 | 2 | `hauteurs.py` | Hauteur de chaque bâtiment, lue à distance dans Open Buildings 2.5D Temporal (2023) |
 | 3 | `tuiles.py` | Modèle 3D Tiles 1.1 dans une archive `.3tz` |
-| 4 | `maquette.py` | Centre de la ville (4 km de côté) en `.glb` |
-| — | `calculer.py` | Enchaîne le tout, écrit un `.3tz` et un `.glb` par ville, et `rapport.json` |
+| 4 | `maquette.py`, `formats.py` | Centre de la ville (4 km de côté) en `.glb`, `.obj` et `.stl` |
+| — | `calculer.py` | Enchaîne le tout, écrit un `.3tz` et les trois maquettes de chaque ville, et `rapport.json` |
 | 5 | `contenu.ts`, `publier.ts` | Textes de la fiche, contrôles, publication par l'API |
 | à la main | `calculer.py --controle`, `verifier_hauteurs.py` | Compare les hauteurs aux étages connus dans OpenStreetMap ; rien n'est publié |
 
@@ -20,7 +20,7 @@ qui ne garde que des totaux par commune.
 python -m venv .venv && . .venv/bin/activate
 pip install -r scripts/batiments-3d/requirements.txt
 python -m unittest discover -s scripts/batiments-3d
-python scripts/batiments-3d/calculer.py --cache CACHE --sortie SORTIE     # trois villes : environ 10 min, 5 Go de mémoire
+python scripts/batiments-3d/calculer.py --cache CACHE --sortie SORTIE     # quatre villes : environ 8 min, 5 Go de mémoire
 npx tsx scripts/batiments-3d/publier.ts --essai --sortie SORTIE           # ne publie rien
 ```
 
@@ -49,6 +49,10 @@ Le premier passage télécharge trois tuiles d'empreintes (1,8 Go) dans `CACHE`.
   extension** (ni compression, ni quantification) : 11 000 à 17 000 bâtiments, 3 à 5 Mo. En mètres, origine au centre du carré, nord exact
   (projection centrée sur la ville, pas l'UTM). Volumes fermés, un objet par classe de hauteur. Contrôlé avec le validateur de Khronos
   (aucune erreur) et ouvert dans Blender 5.3 en décembre 2026 ; pas essayé dans SketchUp, dont la version actuelle importe le GLB.
+- **OBJ et STL** (`formats.py`, partagé avec la Casbah), demandés par un utilisateur : la même géométrie que le GLB. OBJ en mètres, couleur
+  sur chaque sommet (pas de `.mtl` à côté, il se perdrait). STL en millimètres à l'échelle 1:20 000 (20 cm de côté), sur une plaque de
+  2 mm où les bâtiments s'enfoncent un peu. Ouverts dans Blender 5 : mêmes dimensions, volumes fermés. Pas imprimés.
+- **Taille.** Quatre villes font environ 170 Mo ; au-delà de 200 Mo, l'API ne propose plus le paquet complet (`TAILLE_MAX_PAQUET`).
 - **Reproductible.** Mêmes sources, mêmes fichiers à l'octet près : une version n'est publiée que si l'empreinte SHA-256 d'un modèle change,
   ou si la version en ligne porte des fichiers en trop.
 
@@ -56,12 +60,13 @@ Le premier passage télécharge trois tuiles d'empreintes (1,8 Go) dans `CACHE`.
 
 - Hauteurs **estimées**, jamais mesurées : 4 m d'écart en moyenne avec les étages connus à Alger (8 518 bâtiments, décembre 2026).
 - Périmètre **calculé**, ni officiel ni identique aux cartes de l'ONS de 2008.
-- Volumes simplifiés (toit plat) sur un **sol plat** : ni les collines d'Alger, ni les gorges du Rhumel.
+- Volumes simplifiés (toit plat) sur un **sol plat** : ni les collines d'Alger, ni les gorges du Rhumel, ni la montagne au-dessus de Béjaïa.
+- Dans un port, un navire ou une grue peut être pris pour un bâtiment.
 
 ## Étendre à une autre ville
 
-Ajouter une ligne à `VILLES` (`collecter.py`), à `CENTRES` (`maquette.py`), à `VILLES` et `ATTENDUS` (`contenu.ts`), et une vue de départ dans `VUES_VILLES` du site
-(`src/lib/batiments-3d.ts`, dépôt data-dz). Pour tout le pays : un fichier par wilaya, les limites de taille de l'API (100 Mo) étant déjà
+Ajouter une ligne à `VILLES` (`collecter.py`), à `CENTRES` (`maquette.py`), à `VILLES` et `ATTENDUS` et `NOMS` (`contenu.ts`), et une vue de départ dans `VUES_VILLES` du site
+(`src/lib/batiments-3d.ts`, dépôt data-dz), avec son nom dans les trois langues et ses deux images. Fusionner le site avant de publier. Pour tout le pays : un fichier par wilaya, les limites de taille de l'API (100 Mo) étant déjà
 à moitié atteintes par Alger.
 
 ## Licences

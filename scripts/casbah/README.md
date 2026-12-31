@@ -8,7 +8,7 @@ site ou à ouvrir dans Blender et SketchUp.
 | 1 | `contours.py` | Bâtiments, patios, périmètre et trait de côte d'OpenStreetMap, lus dans Overture Maps |
 | 2 | `../batiments-3d/hauteurs.py` | Hauteur estimée de chaque bâtiment (Google Open Buildings 2.5D Temporal, 2023) |
 | 3 | `relief.py` | Sol estimé d'après Copernicus DEM GLO-30, sans les toits |
-| 4 | `modele.py`, `monuments.py` | Les deux fichiers, à partir de la même géométrie |
+| 4 | `modele.py`, `monuments.py` | Le modèle web et la maquette (`.glb`, `.obj`, `.stl`), à partir de la même géométrie |
 | — | `calculer.py` | Enchaîne le tout et écrit `rapport.json` |
 | 5 | `contenu.ts`, `publier.ts` | Textes de la fiche, contrôles, publication par l'API |
 

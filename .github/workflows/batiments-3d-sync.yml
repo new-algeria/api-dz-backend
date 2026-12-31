@@ -1,4 +1,4 @@
-# Synchronisation « Alger, Oran et Constantine en 3D » (Google Open Buildings v3 et 2.5D Temporal, CC BY 4.0 ou ODbL)
+# Synchronisation « Les villes d'Algérie en 3D » (Google Open Buildings v3 et 2.5D Temporal, CC BY 4.0 ou ODbL)
 # → data-dz (scripts/batiments-3d). Passe chaque mois, mais ne travaille qu'à l'échéance réglée dans l'administration du
 # site (/admin/sync, ligne « batiments-3d » : 365 jours par défaut). Un passage télécharge trois tuiles d'empreintes
 # (≈ 1,8 Go, gardées en cache), lit à distance les hauteurs utiles, fabrique les modèles 3D, publie une nouvelle version

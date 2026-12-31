@@ -1,4 +1,4 @@
-// Publication de « Alger, Oran et Constantine en 3D » (Google Open Buildings) sur data-dz, avec le
+// Publication de « Les villes d'Algérie en 3D » (Google Open Buildings) sur data-dz, avec le
 // module commun scripts/commun/publication.ts : brouillon à la création, version seulement si les fichiers changent.
 //
 //   npx tsx scripts/batiments-3d/publier.ts --verifier

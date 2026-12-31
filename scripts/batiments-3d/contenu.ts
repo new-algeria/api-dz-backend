@@ -1,21 +1,22 @@
-// « Alger, Oran et Constantine en 3D » (Google Open Buildings) : textes de la fiche et contrôles avant publication,
+// « Les villes d'Algérie en 3D » (Google Open Buildings) : textes de la fiche et contrôles avant publication,
 // calculés à partir du rapport de calculer.py. Testé par test/batiments-3d.test.ts.
 
 import { nombre, type FichierPublie } from "../commun/publication.js";
 
 export const CODE = "batiments-3d";
 export const SLUG = "batiments-3d";
-export const MIGRATION = "20270120000090";
+export const MIGRATION = "20270123000093";
 
-const VILLES = ["alger", "oran", "constantine"] as const;
+const VILLES = ["alger", "oran", "constantine", "bejaia"] as const;
 
 /**
- * Par ville, le modèle 3D de l'agglomération (celui de la page) et la maquette du centre pour Blender ou SketchUp ;
+ * Par ville, le modèle 3D de l'agglomération (celui de la page) et la maquette du centre dans trois formats (Blender et
+ * SketchUp, autres logiciels de 3D, impression) ;
  * rien d'autre : ni tableau, ni contour, ni liste de bâtiments.
  */
 export const FICHIERS: FichierPublie[] = [
   ...VILLES.map((ville): FichierPublie => ({ nom: `modele-3d-${ville}`, formats: ["3tz"], ...(ville === "alger" ? { principal: "3tz" } : {}) })),
-  ...VILLES.map((ville): FichierPublie => ({ nom: `centre-${ville}`, formats: ["glb"] })),
+  ...VILLES.map((ville): FichierPublie => ({ nom: `centre-${ville}`, formats: ["glb", "obj", "stl"] })),
 ];
 
 /** Contrôle fait une fois (verifier_hauteurs.py) sur les bâtiments d'Alger dont OpenStreetMap donne le nombre d'étages. */
@@ -46,12 +47,20 @@ export interface RapportBatiments3D {
   batiments: number;
   octets_max: number;
   centre_cote_m: number;
+  /** STL : échelle 1:20 000. */
+  echelle_impression: number;
   villes: VilleRapport[];
   nb_lignes: Record<string, number>;
 }
 
 const number = (n: number) => n.toLocaleString("en-US");
-const liste = (noms: string[]) => (noms.length < 2 ? noms.join("") : `${noms.slice(0, -1).join(", ")} et ${noms[noms.length - 1]}`);
+const liste = (noms: string[], et = " et ") => (noms.length < 2 ? noms.join("") : `${noms.slice(0, -1).join(", ")}${et}${noms[noms.length - 1]}`);
+const NOMS: Record<(typeof VILLES)[number], Record<"fr" | "en" | "ar", string>> = {
+  alger: { fr: "Alger", en: "Algiers", ar: "الجزائر العاصمة" },
+  oran: { fr: "Oran", en: "Oran", ar: "وهران" },
+  constantine: { fr: "Constantine", en: "Constantine", ar: "قسنطينة" },
+  bejaia: { fr: "Béjaïa", en: "Béjaïa", ar: "بجاية" },
+};
 
 export function champs(r: RapportBatiments3D) {
   const satellites = r.villes.filter((v) => v.satellites.length > 0).map((v) => `${liste(v.satellites)} pour ${v.ville}`);
@@ -59,21 +68,34 @@ export function champs(r: RapportBatiments3D) {
     .map((v) => `| ${v.ville} | ${nombre(v.batiments)} | ${nombre(v.surface_km2)} km² | ${nombre(v.hauteur_mediane_m, 1)} m | ${nombre(v.immeubles_19m_et_plus)} | ${nombre(v.part_avec_hauteur_pct, 1)} % |`)
     .join("\n");
   const centres = r.villes.map((v) => `${nombre(v.centre_batiments)} bâtiments à ${v.ville}`).join(", ");
-  const readme = `## Alger, Oran et Constantine en 3D
+  const nomsVilles = (langue: "fr" | "en" | "ar") => r.villes.map((v) => NOMS[v.code as (typeof VILLES)[number]][langue]);
+  const villes = liste(nomsVilles("fr"));
+  const cities = liste(nomsVilles("en"), " and ");
+  const mudun = nomsVilles("ar").join(" و");
+  const readme = `## Les villes d'Algérie en 3D
 
-**${nombre(r.batiments)} bâtiments**, un par un : leur emprise au sol et une **estimation de leur hauteur en ${r.annee_hauteur}**. À explorer en 3D sur cette page, ou à télécharger pour un projet d'urbanisme, de jeu vidéo ou de visualisation.
+**${nombre(r.batiments)} bâtiments** à ${villes}, un par un : leur emprise au sol et une **estimation de leur hauteur en ${r.annee_hauteur}**. À explorer en 3D sur cette page, ou à télécharger pour un projet d'urbanisme, de jeu vidéo ou de visualisation.
 
 | Agglomération | Bâtiments | Surface | Hauteur médiane | Immeubles de 19 m et plus | Hauteur connue |
 |---|---|---|---|---|---|
 ${tableau}
 
 ### Fichiers
-**Pour Blender, SketchUp ou un moteur de jeu** : \`centre-alger\`, \`centre-oran\`, \`centre-constantine\` (\`.glb\`). Le centre de chaque ville, un carré de ${nombre(r.centre_cote_m / 1000)} km de côté (${centres}).
-- Unité : le mètre. L'origine est au centre du carré, le nord vers +Y dans Blender.
-- Chaque bâtiment est un volume fermé, séparé de ses voisins : on peut en isoler un, le modifier ou imprimer la maquette en 3D.
-- Les bâtiments sont rangés par hauteur, un objet et une couleur par classe. Le sol, les rues et la mer n'y sont pas.
+**Maquettes à ouvrir dans un logiciel de 3D** : \`centre-<ville>\`. Le centre de chaque ville, un carré de ${nombre(r.centre_cote_m / 1000)} km de côté (${centres}), dans trois formats :
 
-**Pour le web et les globes 3D** : \`modele-3d-alger\`, \`modele-3d-oran\`, \`modele-3d-constantine\` (3D Tiles 1.1 dans une archive \`.3tz\`), l'agglomération entière, celle affichée sur cette page. Ils s'ouvrent avec CesiumJS, Cesium for Unreal ou Unity. Chaque bâtiment porte son \`id\`, sa \`hauteur\` estimée en mètres (0 si elle est inconnue) et sa \`surface\` au sol en m².
+| Format | Pour |
+|---|---|
+| \`.glb\` | Blender, SketchUp et les moteurs de jeu (Unreal, Godot, Unity avec glTFast) : le plus léger, avec ses couleurs |
+| \`.obj\` | 3ds Max, Maya, Cinema 4D, Rhino et la plupart des autres logiciels |
+| \`.stl\` | Impression 3D : ${nombre((r.centre_cote_m * 1000) / r.echelle_impression / 10)} cm de côté, à l'échelle 1:${nombre(r.echelle_impression)}, déjà posé sur un socle |
+
+- Dans Blender : Fichier, Importer, glTF 2.0, puis choisir le \`.glb\`.
+- GLB et OBJ sont en mètres, l'origine au centre du carré, le nord vers +Y dans Blender.
+- Chaque bâtiment est un volume fermé, séparé de ses voisins : on peut en isoler un ou le modifier.
+- Les bâtiments sont rangés par hauteur, un objet et une couleur par classe. Le sol, les rues et la mer n'y sont pas.
+- À l'échelle du STL, un immeuble de 20 m ne fait que ${nombre(20_000 / r.echelle_impression, 1)} mm de haut : agrandissez-le, ou imprimez un quartier, pour plus de détail.
+
+**Modèles pour le web et les globes 3D** : \`modele-3d-<ville>\` (3D Tiles 1.1 dans une archive \`.3tz\`), l'agglomération entière, celle affichée sur cette page. Ils s'ouvrent avec CesiumJS, Cesium for Unreal ou Unity. Chaque bâtiment porte son \`id\`, sa \`hauteur\` estimée en mètres (0 si elle est inconnue) et sa \`surface\` au sol en m².
 
 ### Méthode
 1. **Contours** : bâtiments détectés par Google Research sur des images satellite de 50 cm (*Open Buildings* v3), confiance ≥ ${nombre(r.seuil_confiance, 2)}.
@@ -85,8 +107,8 @@ ${tableau}
 - Les hauteurs sont des **estimations, jamais des mesures**. Contrôle fait à Alger (${CONTROLE.date}) sur ${nombre(CONTROLE.batiments)} bâtiments dont OpenStreetMap donne le nombre d'étages : **${CONTROLE.ecart_moyen_m} m d'écart en moyenne**, un peu plus d'un étage. À ne pas utiliser pour un calcul de structure, un permis de construire ou une décision de sécurité.
 - Les tours et les monuments sont mal rendus : le modèle de Google ne dépasse pas une centaine de mètres.
 - Un bâtiment sans hauteur exploitable apparaît en gris et bas.
-- Les volumes sont **simplifiés** : toits plats, façades droites, **sol plat** (ni les collines d'Alger, ni les gorges du Rhumel).
-- Une détection n'est pas un logement ; des bâtiments accolés peuvent être comptés ensemble, une construction récente peut manquer.
+- Les volumes sont **simplifiés** : toits plats, façades droites, **sol plat** (ni les collines d'Alger, ni les gorges du Rhumel, ni la montagne au-dessus de Béjaïa).
+- Une détection n'est pas un logement ; des bâtiments accolés peuvent être comptés ensemble, une construction récente peut manquer. Dans un port, un navire ou une grue peut être pris pour un bâtiment.
 - Le périmètre est **calculé, pas officiel**. Il n'est pas celui des cartes de l'ONS de 2008, ni une limite administrative.
 
 ### Sources et licences
@@ -97,14 +119,14 @@ ${tableau}
 `;
   return {
     titre: {
-      fr: "Alger, Oran et Constantine en 3D",
-      en: "Algiers, Oran and Constantine in 3D",
-      ar: "الجزائر العاصمة ووهران وقسنطينة بالأبعاد الثلاثية",
+      fr: "Les villes d'Algérie en 3D",
+      en: "Algerian cities in 3D",
+      ar: "مدن الجزائر بالأبعاد الثلاثية",
     },
     description: {
-      fr: `${nombre(r.batiments)} bâtiments à explorer en 3D : trois grandes agglomérations, avec la hauteur estimée de chaque bâtiment. Hauteurs estimées par satellite en ${r.annee_hauteur} (Google Open Buildings).`,
-      en: `${number(r.batiments)} buildings to explore in 3D: three large Algerian urban areas, with the estimated height of every building. Heights estimated from satellite in ${r.annee_hauteur} (Google Open Buildings).`,
-      ar: `${r.batiments} مبنى للاستكشاف بالأبعاد الثلاثية: ثلاثة تجمعات حضرية كبرى، مع الارتفاع المقدّر لكل مبنى. ارتفاعات مقدّرة بالأقمار الصناعية سنة ${r.annee_hauteur} (Google Open Buildings).`,
+      fr: `${nombre(r.batiments)} bâtiments à explorer en 3D à ${villes}, avec la hauteur estimée de chaque bâtiment. Maquettes pour Blender, SketchUp et l'impression 3D. Hauteurs estimées par satellite en ${r.annee_hauteur} (Google Open Buildings).`,
+      en: `${number(r.batiments)} buildings to explore in 3D in ${cities}, with the estimated height of every building. Models for Blender, SketchUp and 3D printing. Heights estimated from satellite in ${r.annee_hauteur} (Google Open Buildings).`,
+      ar: `${r.batiments} مبنى للاستكشاف بالأبعاد الثلاثية في ${mudun}، مع الارتفاع المقدّر لكل مبنى. مجسمات لبرامج Blender وSketchUp والطباعة ثلاثية الأبعاد. ارتفاعات مقدّرة بالأقمار الصناعية سنة ${r.annee_hauteur} (Google Open Buildings).`,
     },
     readme,
     categorie_slug: "administratif",
@@ -113,7 +135,7 @@ ${tableau}
     licence_details:
       "Contours et hauteurs des bâtiments © Google Open Buildings v3 et 2.5D Temporal (CC BY 4.0 ou ODbL 1.0, ODbL retenue) ; noms des villes satellites © GeoAlgeria (Yasser's studio), ODbL 1.0 ; contient des données Copernicus Sentinel modifiées ; base publiée sous ODbL 1.0.",
     url_source: "https://sites.research.google/open-buildings/",
-    mots_cles: ["bâtiments", "3D", "hauteur des bâtiments", "3D Tiles", "GLB", "Blender", "SketchUp", "maquette", "architecture", "urbanisme", "Alger", "Oran", "Constantine", "agglomération", "jumeau numérique", "Google Open Buildings"],
+    mots_cles: ["bâtiments", "3D", "hauteur des bâtiments", "3D Tiles", "GLB", "OBJ", "STL", "Blender", "SketchUp", "maquette", "impression 3D", "architecture", "urbanisme", "Alger", "Oran", "Constantine", "Béjaïa", "agglomération", "jumeau numérique", "Google Open Buildings"],
     frequence_maj: "annuelle",
     infos_source: {
       nb_enregistrements: r.batiments,
@@ -128,7 +150,7 @@ ${tableau}
 export const resume = (r: RapportBatiments3D) => `${nombre(r.batiments)} bâtiments en 3D (${r.villes.map((v) => `${v.ville} ${nombre(v.batiments)}`).join(", ")})`;
 
 /** Ordres de grandeur relevés en décembre 2026, avec une large marge : hors de là, une tuile manque ou une règle a dévié. */
-const ATTENDUS: Record<(typeof VILLES)[number], [number, number]> = { alger: [500_000, 1_100_000], oran: [110_000, 260_000], constantine: [65_000, 160_000] };
+const ATTENDUS: Record<(typeof VILLES)[number], [number, number]> = { alger: [500_000, 1_100_000], oran: [110_000, 260_000], constantine: [65_000, 160_000], bejaia: [30_000, 80_000] };
 /** Bâtiments au moins dans le carré du centre : 11 000 à 17 000 en décembre 2026. */
 const CENTRE_MIN = 5_000;
 /** Limite de l'API pour un fichier. */

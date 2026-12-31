@@ -101,9 +101,9 @@ describe("modèle 3D dans la fiche et l'API", () => {
     const [ressource] = ressourcesDe("batiments-3d", [fichier("modele-3d-alger", "3tz")] as never);
     expect(ressource.fichiers[0].tileset).toMatch(/^https:\/\/api\.data-dz\.com\/v1\/datasets\/batiments-3d\/3d\/modele-3d-alger\/[0-9a-f]{16}\/tileset\.json$/);
     expect(ressource.telechargements.map((t) => [t.format, t.natif])).toEqual([["3tz", true]]);
-    const [maquette] = ressourcesDe("batiments-3d", [fichier("centre-alger", "glb")] as never);
+    const [maquette] = ressourcesDe("batiments-3d", [fichier("centre-alger", "stl"), fichier("centre-alger", "glb"), fichier("centre-alger", "obj")] as never);
     expect(maquette.fichiers[0].tileset).toBeUndefined();
-    expect(maquette.telechargements.map((t) => [t.format, t.natif])).toEqual([["glb", true]]);
+    expect(maquette.telechargements.map((t) => [t.format, t.natif])).toEqual([["glb", true], ["obj", true], ["stl", true]]);
     const [autre] = ressourcesDe("batiments-3d", [fichier("modele-3d-alger", "3tz", "def")] as never);
     expect(autre.fichiers[0].tileset).not.toBe(ressource.fichiers[0].tileset);
   });

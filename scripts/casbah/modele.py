@@ -1,6 +1,6 @@
 """Maquette de la Casbah : bâtiments posés sur leur relief, en deux fichiers issus de la même géométrie.
 
-`casbah-maquette.glb` (glTF 2.0 sans extension) pour Blender, SketchUp ou l'impression 3D : un objet par ensemble et un
+`casbah-maquette.glb` (glTF 2.0 sans extension) pour Blender ou SketchUp, et la même en `.obj` et `.stl` : un objet par ensemble et un
 par monument, des volumes fermés, en mètres. `modele-3d-casbah.3tz` (3D Tiles 1.1, une seule tuile) pour le web.
 
 Un bâtiment est son contour élevé jusqu'à un toit plat : ni façade, ni terrasse, ni minaret, rien n'est inventé.
@@ -16,6 +16,7 @@ import shapely
 from scipy.spatial import Delaunay
 
 from contours import CENTRE, RAYON_M
+from formats import ecrire_obj, ecrire_stl
 from maquette import _anneaux, ecrire_glb as ecrire_maquette, solide
 from monuments import MONUMENTS
 from tuiles import Archive, ecrire_glb, repere_local, volume
@@ -26,6 +27,8 @@ PAS_RELIEF_M = 12
 ENFONCEMENT_M = 1.0
 """Les murs descendent un peu sous le point le plus bas du terrain : pas de jour sous une maison en pente."""
 VOISINS = 8
+ECHELLE_IMPRESSION = 6_000
+"""STL : le disque de 1,14 km tient sur 19 cm."""
 AUTOUR, CASBAH, MONUMENT, SOL, MER = range(5)
 """Codes de la propriété `genre`, lus par la visionneuse du site."""
 COULEURS = {AUTOUR: "#CFC7BA", CASBAH: "#FFFBF3", MONUMENT: "#10A37F", SOL: "#D9C29A", MER: "#4FB0C6"}
@@ -142,7 +145,7 @@ def ecrire_modele(b: gpd.GeoDataFrame, blocs: dict[int, tuple], chemin: Path, cr
     return chemin.stat().st_size
 
 
-def ecrire_maquette_glb(b: gpd.GeoDataFrame, blocs: dict[int, tuple], annee: int, chemin: Path, credit: str) -> int:
+def ecrire_maquettes(b: gpd.GeoDataFrame, blocs: dict[int, tuple], annee: int, chemin: Path, credit: str) -> int:
     ensembles: dict[str, tuple[str, list, list]] = {}
     poses: dict[str, int] = {}
     contours = shapely.orient_polygons(shapely.force_2d(b.geometry.to_numpy()))
@@ -165,5 +168,11 @@ def ecrire_maquette_glb(b: gpd.GeoDataFrame, blocs: dict[int, tuple], annee: int
         "ville": "Casbah d'Alger", "longitude": CENTRE[0], "latitude": CENTRE[1], "rayon_m": RAYON_M, "batiments": len(b), "annee_hauteur": annee,
         "a_savoir": "Unité : le mètre. Altitude 0 : le niveau de la mer. Hauteurs et relief estimés par satellite, jamais mesurés. Volumes simples, sans façades ni minarets.",
     }
-    chemin.write_bytes(ecrire_maquette(objets, notice, credit))
-    return chemin.stat().st_size
+    fichiers = {
+        ".glb": ecrire_maquette(objets, notice, credit),
+        ".obj": ecrire_obj(objets, ["Casbah d'Alger. " + notice["a_savoir"], "Y vers le haut, nord vers -Z. https://data-dz.com/datasets/casbah-alger-3d", credit]),
+        ".stl": ecrire_stl(objets, ECHELLE_IMPRESSION, f"Casbah d'Alger 1:{ECHELLE_IMPRESSION}, mm. data-dz.com, OpenStreetMap, ODbL 1.0", socle=False),
+    }
+    for suffixe, contenu in fichiers.items():
+        chemin.with_suffix(suffixe).write_bytes(contenu)
+    return max(map(len, fichiers.values()))

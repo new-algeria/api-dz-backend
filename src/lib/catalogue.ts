@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PostgrestError } from "@supabase/supabase-js";
 import { lireConfig } from "../config.js";
-import { FORMATS_SORTIE, type FormatSortie } from "./conversion.js";
+import { FORMATS_BINAIRES, FORMATS_SORTIE, type FormatSortie } from "./conversion.js";
 import { erreurSupabase, RedirectionDonnee } from "./erreurs.js";
 import { analyserRecherche, correspond, indexerDonnee, type IndexRecherche, type WilayaReconnue } from "./moteur-recherche.js";
 import { supabaseAdmin, supabaseMembre, supabasePublic } from "./supabase.js";
@@ -417,7 +417,6 @@ export interface OrigineDonnee {
  * des fichiers OpenStreetMap ; la fiche propose alors de choisir la source à télécharger).
  */
 const FORMATS_TABLEAU: readonly string[] = ["geojson", "json", "csv"];
-const FORMATS_BINAIRES = ["parquet", "3tz", "glb"] as const;
 
 /** Partie de l'adresse d'un modèle 3D qui change avec son contenu : ses tuiles peuvent rester en cache. */
 export function empreinteModele(fichier: Pick<FichierInterne, "sha256" | "cle_stockage">): string {
