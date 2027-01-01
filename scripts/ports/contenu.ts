@@ -305,6 +305,7 @@ data-dz a **transformé** ces données : les chiffres de chaque jour ont été a
 - Les tonnes sont des **estimations**, pas des chiffres officiels. Pour ces derniers, voir les entreprises portuaires et les Douanes algériennes.
 - La source suit cinq genres de navires, tous de marchandises : elle n'a pas de catégorie pour les ferries de passagers.
 - Les autres ports algériens, comme Ténès, ne sont pas dans la source : les totaux portent sur ces ${r.nb_ports} ports.
+- Pour savoir où se trouvent les ports de pêche et de plaisance, voir [Ports et marinas d'Algérie](https://data-dz.com/datasets/ports-marinas) (OpenStreetMap).
 - « Déchargé » et « chargé » ne veulent pas dire « importé » et « exporté » : un navire peut aussi transporter des marchandises d'un port algérien à un autre.
 - Une partie de la hausse depuis ${debut.annee} peut venir d'un meilleur suivi des navires, pas seulement d'une activité plus forte.
 - Un mois plus bas que les autres (janvier 2026, par exemple) ne veut pas forcément dire moins d'activité : le mauvais temps et des signaux mal reçus jouent aussi.
