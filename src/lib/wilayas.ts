@@ -72,6 +72,8 @@ export const DONNEES_NON_COMPTEES: ReadonlySet<string> = new Set([
   "noms-de-rues",
   // Films : un pays, une année, jamais un lieu.
   "cinema-algerien",
+  // Neuf ports suivis mois par mois : des mesures, pas l'inventaire des ports du pays.
+  "activite-ports-algerie",
 ]);
 
 /** Au-delà, le fichier n'est pas lu (mémoire et durée de la fonction). */

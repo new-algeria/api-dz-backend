@@ -100,6 +100,6 @@ describe("chiffres par wilaya", () => {
 describe("données non comptées", () => {
   it("écarte la population et les données par commune", () => {
     expect([...DONNEES_NON_COMPTEES]).toEqual(["population-wilayas", "population-communes", "acces-soins-communes", "antennes-mobiles-algerie", "torcheres-gaz-algerie", "batiments-communes", "climat-futur-wilayas", "acces-villes-communes", "routes-algerie", "relief-wilayas", "surfaces-brulees-algerie", "sols-wilayas", "transports-urbains-algerie", "horaires-priere-ramadan", "reserves-eau-grace", "occupation-sol-wilayas", "potentiel-solaire-wilayas", "potentiel-eolien-wilayas", "partenaires-algerie",
-      "batiments-3d", "casbah-alger-3d", "arrets-et-lignes-de-bus-d-alger", "arrets-et-lignes-de-transport-d-oran", "noms-de-rues", "cinema-algerien"]);
+      "batiments-3d", "casbah-alger-3d", "arrets-et-lignes-de-bus-d-alger", "arrets-et-lignes-de-transport-d-oran", "noms-de-rues", "cinema-algerien", "activite-ports-algerie"]);
   });
 });
